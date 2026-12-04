@@ -1,0 +1,111 @@
+---
+// Plain GET form: /search?q=… — the SPA has zero custom client-side JS, so
+// this is a real form navigation that ClientRouter picks up automatically.
+interface Props {
+  q?: string;
+  size?: 'hero' | 'compact';
+  id?: string;
+}
+
+const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
+---
+
+<form class:list={['searchbar', `searchbar--${size}`]} action="/search" method="get" role="search">
+  <label class="searchbar-label" for={id}>Search the marketplace</label>
+  <div class="searchbar-row">
+    <input
+      id={id}
+      type="search"
+      name="q"
+      value={q}
+      placeholder="Try “vintage walkman”"
+      autocomplete="off"
+      autocapitalize="off"
+      enterkeyhint="search"
+      spellcheck="false"
+    />
+    <button type="submit">Search</button>
+  </div>
+</form>
+
+<style>
+  .searchbar {
+    max-width: 40rem;
+  }
+
+  .searchbar-label {
+    display: block;
+    margin-bottom: 0.45rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--ink-soft);
+  }
+
+  .searchbar-row {
+    display: flex;
+    background: var(--paper-raised);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+    transition: box-shadow 150ms var(--ease-out);
+  }
+
+  .searchbar-row:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .searchbar input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.75rem 1rem;
+    font-size: 1.0625rem; /* ≥16px: no focus-zoom on phones */
+    line-height: 1.4;
+    color: var(--ink);
+    -webkit-appearance: none;
+    appearance: none;
+    border-radius: 0;
+  }
+
+  .searchbar input:focus {
+    outline: none;
+  }
+
+  .searchbar input::placeholder {
+    color: var(--ink-faint);
+    font-family: var(--font-display);
+    font-style: italic;
+  }
+
+  .searchbar button {
+    flex: 0 0 auto;
+    border: 0;
+    border-left: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    padding: 0.75rem 1.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+    border-radius: 0;
+    transition: background-color 120ms;
+  }
+
+  .searchbar button:active {
+    background: var(--accent-deep);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .searchbar button:hover {
+      background: var(--accent);
+    }
+  }
+</style>

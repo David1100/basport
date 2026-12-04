@@ -1,0 +1,203 @@
+---
+// One listing as a classified ad. Internal link goes to the local detail
+// page; the outbound link goes to eBay (target _blank, rel noopener).
+// Links are never nested — photo, title and outbound link are separate <a>s.
+import { formatPrice, type SearchItemView } from '../lib/ebay';
+
+interface Props {
+  item: SearchItemView;
+  index?: number;
+}
+
+const { item, index = 0 } = Astro.props;
+
+const detailHref = item.id ? `/item/${encodeURIComponent(item.id)}` : null;
+const price = formatPrice(item.price);
+const shippingCost = item.shipping ? Number.parseFloat(item.shipping.value) : NaN;
+const shippingText =
+  item.shipping === null
+    ? null
+    : Number.isFinite(shippingCost) && shippingCost === 0
+      ? 'Free shipping'
+      : `Shipping ${formatPrice(item.shipping) ?? 'see listing'}`;
+const meta = [item.sellerName ?? 'Unknown seller', item.itemLocation]
+  .filter((part): part is string => Boolean(part))
+  .join(' · ');
+---
+
+<article class="product-card" style={`--i:${Math.min(index, 11)}`}>
+  {detailHref && (
+    <a
+      class="product-card-photo"
+      href={detailHref}
+      aria-label={item.title}
+      tabindex="-1"
+    >
+      {
+        item.imageUrl ? (
+          <img src={item.imageUrl} alt="" loading="lazy" width="500" height="500" />
+        ) : (
+          <span class="product-card-photo-fallback">No photo furnished</span>
+        )
+      }
+    </a>
+  )}
+  <div class="product-card-body">
+    <p class="product-card-condition">{item.condition ?? 'Condition not listed'}</p>
+    <h3 class="product-card-title">
+      {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
+    </h3>
+    <p class="product-card-price">{price ?? 'Price on request'}</p>
+    {shippingText && <p class="product-card-shipping">{shippingText}</p>}
+    <p class="product-card-meta">{meta}</p>
+    {
+      item.itemWebUrl && (
+        <a
+          class="product-card-outbound"
+          href={item.itemWebUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View on eBay<span aria-hidden="true"> ↗</span>
+        </a>
+      )
+    }
+  </div>
+</article>
+
+<style>
+  .product-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+    transition:
+      transform 160ms var(--ease-out),
+      border-color 160ms,
+      box-shadow 160ms var(--ease-out);
+  }
+
+  .product-card-photo {
+    display: block;
+    aspect-ratio: 1 / 1;
+    background: var(--wash);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .product-card-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .product-card-photo-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+    text-align: center;
+    padding: 1rem;
+  }
+
+  .product-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    flex: 1;
+    padding: 0.95rem 1rem 1.05rem;
+  }
+
+  .product-card-condition {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+  }
+
+  .product-card-title {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    line-height: var(--leading-snug);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .product-card-title a {
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .product-card-price {
+    margin-top: auto;
+    padding-top: 0.35rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: var(--text-xl);
+    letter-spacing: -0.01em;
+    color: var(--accent);
+  }
+
+  .product-card-shipping {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    letter-spacing: 0.04em;
+    color: var(--ink-soft);
+  }
+
+  .product-card-meta {
+    font-size: var(--text-sm);
+    color: var(--ink-faint);
+    border-top: 1px solid var(--rule);
+    padding-top: 0.55rem;
+  }
+
+  .product-card-outbound {
+    align-self: flex-start;
+    padding: 0.35rem 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-soft);
+    text-decoration: underline;
+    text-decoration-color: var(--rule);
+    text-underline-offset: 3px;
+    transition: color 120ms, text-decoration-color 120ms;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .product-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--ink);
+      box-shadow: 0 2px 0 rgba(34, 28, 19, 0.05), 0 18px 30px -22px rgba(34, 28, 19, 0.65);
+    }
+
+    .product-card-title a:hover {
+      text-decoration: underline;
+      text-decoration-color: var(--accent);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+
+    .product-card-outbound:hover {
+      color: var(--accent);
+      text-decoration-color: var(--accent);
+    }
+  }
+</style>

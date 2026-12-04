@@ -1,0 +1,69 @@
+---
+// Boxed classified-ad notice: used for empty queries, API failures and
+// missing listings. Pages catch EbayError into { title, detail } via
+// explainEbayError and hand it here — a failure never renders a stack trace.
+interface Props {
+  tone?: 'error' | 'info';
+  title: string;
+  detail?: string;
+}
+
+const { tone = 'info', title, detail } = Astro.props;
+---
+
+<div class:list={['status', `status--${tone}`]} role={tone === 'error' ? 'alert' : 'status'}>
+  <p class="status-kicker">{tone === 'error' ? 'Notice — action needed' : 'Notice'}</p>
+  <p class="status-title">{title}</p>
+  {detail && <p class="status-detail">{detail}</p>}
+  <slot />
+</div>
+
+<style>
+  .status {
+    max-width: 38rem;
+    background: var(--paper-raised);
+    border: 1px solid var(--ink);
+    outline: 1px solid var(--rule);
+    outline-offset: 3px;
+    border-radius: var(--radius);
+    padding: 1.15rem 1.3rem 1.25rem;
+    box-shadow: var(--shadow-card);
+  }
+
+  .status--error {
+    border-left: 6px solid var(--accent);
+  }
+
+  .status--info {
+    border-left: 6px solid var(--ink-soft);
+  }
+
+  .status-kicker {
+    margin-bottom: 0.35rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--ink-faint);
+  }
+
+  .status-title {
+    margin-bottom: 0.35rem;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: var(--text-lg);
+    line-height: var(--leading-snug);
+    text-wrap: balance;
+  }
+
+  .status-detail {
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
+    max-width: 34rem;
+  }
+
+  :global(.status a) {
+    color: var(--accent-deep);
+    text-underline-offset: 3px;
+  }
+</style>

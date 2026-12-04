@@ -1,0 +1,37 @@
+---
+// Grid of listings. The stagger delay is capped so long result pages never
+// wait on their own animation.
+import ProductCard from './ProductCard.astro';
+import type { SearchItemView } from '../lib/ebay';
+
+interface Props {
+  items: SearchItemView[];
+}
+
+const { items } = Astro.props;
+---
+
+<ul class="product-grid">
+  {
+    items.map((item, index) => (
+      <li class="product-grid-cell rise" style={`--i:${Math.min(index, 11)}`}>
+        <ProductCard item={item} index={index} />
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .product-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    gap: clamp(0.8rem, 0.4rem + 1.4vw, 1.4rem);
+  }
+
+  .product-grid-cell {
+    display: flex;
+  }
+</style>

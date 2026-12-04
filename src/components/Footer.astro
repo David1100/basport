@@ -1,0 +1,73 @@
+---
+// Colophon: the fine print of the broadsheet. eBay compliance lives here —
+// no checkout, everything points back to ebay.com.
+const year = new Date().getFullYear();
+---
+
+<footer class="colophon">
+  <div class="colophon-inner">
+    <p class="colophon-brand">The Daily Lot<span class="brand-dot">.</span></p>
+    <p class="colophon-line">
+      Set fresh on every request: listings pulled live from the eBay Browse API, prices in the
+      seller's currency, checkout on eBay only.
+    </p>
+    <p class="colophon-line">
+      An independent front page — not affiliated with or endorsed by eBay.
+      <a href="https://www.ebay.com" target="_blank" rel="noopener noreferrer">ebay.com</a>
+    </p>
+    <p class="colophon-line colophon-fine">© {year} The Daily Lot · Printed on warm paper, powered by Astro.</p>
+  </div>
+</footer>
+
+<style>
+  .colophon {
+    margin-top: var(--space-6);
+    border-top: 2px solid var(--ink);
+    background: var(--wash);
+    /* Pad away from the home indicator / gesture bar. */
+    padding-block: 1.9rem calc(1.9rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .colophon-inner {
+    max-width: var(--container);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .colophon-brand {
+    margin-bottom: 0.55rem;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: var(--text-lg);
+  }
+
+  .colophon-line {
+    margin-bottom: 0.4rem;
+    max-width: 44rem;
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
+  }
+
+  .colophon-line a {
+    text-underline-offset: 3px;
+    transition: color 120ms;
+  }
+
+  .colophon-fine {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+  }
+
+  .brand-dot {
+    color: var(--accent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .colophon-line a:hover {
+      color: var(--accent);
+    }
+  }
+</style>

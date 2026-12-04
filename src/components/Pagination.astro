@@ -1,0 +1,148 @@
+---
+// Real <a> pagination — no JS. Preserves q, limit and offset in every href.
+interface Props {
+  q: string;
+  offset: number;
+  limit: number;
+  total: number;
+}
+
+const { q, offset, limit, total } = Astro.props;
+
+const pageCount = Math.max(1, Math.ceil(total / limit));
+const currentPage = Math.min(Math.floor(offset / limit) + 1, pageCount);
+const hrefFor = (page: number) =>
+  `/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}`;
+
+// Compact window: first page, last page, and the neighbours of the current one.
+const numbers = [...new Set(
+  [1, currentPage - 1, currentPage, currentPage + 1, pageCount].filter(
+    (page) => page >= 1 && page <= pageCount,
+  ),
+)].sort((a, b) => a - b);
+
+type Item = { kind: 'page'; page: number } | { kind: 'gap' };
+const entries: Item[] = [];
+numbers.forEach((page, i) => {
+  if (i > 0 && page - numbers[i - 1]! > 1) entries.push({ kind: 'gap' });
+  entries.push({ kind: 'page', page });
+});
+---
+
+<nav class="pagination" aria-label="Result pages">
+  {
+    currentPage > 1 ? (
+      <a class="pagination-step" rel="prev" href={hrefFor(currentPage - 1)}>
+        <span aria-hidden="true">←</span> Prev
+      </a>
+    ) : (
+      <span class="pagination-step pagination-step--off" aria-disabled="true">
+        <span aria-hidden="true">←</span> Prev
+      </span>
+    )
+  }
+  <ul class="pagination-numbers">
+    {
+      entries.map((entry) =>
+        entry.kind === 'gap' ? (
+          <li class="pagination-gap" aria-hidden="true">…</li>
+        ) : entry.page === currentPage ? (
+          <li>
+            <a
+              class="pagination-number pagination-number--current"
+              aria-current="page"
+              href={hrefFor(entry.page)}
+            >
+              {entry.page}
+            </a>
+          </li>
+        ) : (
+          <li>
+            <a class="pagination-number" href={hrefFor(entry.page)}>{entry.page}</a>
+          </li>
+        ),
+      )
+    }
+  </ul>
+  {
+    currentPage < pageCount ? (
+      <a class="pagination-step" rel="next" href={hrefFor(currentPage + 1)}>
+        Next <span aria-hidden="true">→</span>
+      </a>
+    ) : (
+      <span class="pagination-step pagination-step--off" aria-disabled="true">
+        Next <span aria-hidden="true">→</span>
+      </span>
+    )
+  }
+</nav>
+
+<style>
+  .pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem 0.9rem;
+    margin-top: var(--space-5);
+    border-top: 1px solid var(--rule);
+    padding-top: var(--space-4);
+  }
+
+  .pagination-step,
+  .pagination-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: var(--ink-soft);
+    border: 1px solid var(--rule);
+    background: var(--paper-raised);
+    border-radius: var(--radius);
+    padding-inline: 0.55rem;
+    transition: color 120ms, border-color 120ms, background-color 120ms;
+  }
+
+  .pagination-number--current {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+
+  .pagination-step--off {
+    opacity: 0.4;
+  }
+
+  .pagination-numbers {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+  }
+
+  .pagination-gap {
+    align-self: center;
+    color: var(--ink-faint);
+    padding-inline: 0.1rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .pagination-step:hover,
+    .pagination-number:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+  }
+
+  .pagination-step:active,
+  .pagination-number:active {
+    background: var(--accent-wash);
+  }
+</style>
