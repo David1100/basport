@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Classified-ad mark: a vermilion lot dot over two ink headline bars, on warm paper. -->
+  <rect width="64" height="64" rx="12" fill="#f6f1e6"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="8" fill="none" stroke="#221c13" stroke-width="3"/>
+  <circle cx="22" cy="22" r="7" fill="#c73e1d"/>
+  <rect x="14" y="38" width="36" height="5.5" rx="2.75" fill="#221c13"/>
+  <rect x="14" y="48" width="23" height="5.5" rx="2.75" fill="#221c13"/>
+</svg>

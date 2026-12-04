@@ -1,0 +1,14 @@
+/// <reference types="astro/client" />
+
+// Server-side eBay credentials. These are intentionally NOT PUBLIC_ vars:
+// they are only ever read in .astro frontmatter / server modules.
+interface ImportMetaEnv {
+  readonly EBAY_CLIENT_ID?: string;
+  readonly EBAY_CLIENT_SECRET?: string;
+  readonly EBAY_MARKETPLACE_ID?: string;
+  readonly EBAY_ENV?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
