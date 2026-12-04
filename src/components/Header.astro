@@ -7,15 +7,15 @@ const isSearch = Astro.url.pathname.startsWith('/search');
 
 <header class="masthead">
   <div class="masthead-top">
-    <p class="masthead-kicker">Live listings · straight off the eBay wire</p>
-    <p class="masthead-kicker masthead-kicker--right">No checkout here — you buy on eBay</p>
+    <p class="masthead-kicker">Anuncios en vivo · directo del marketplace de eBay</p>
+    <p class="masthead-kicker masthead-kicker--right">Precios y tallas, sin salir de este sitio</p>
   </div>
   <div class="masthead-brand-row">
     <a class="masthead-brand" href="/">The Daily Lot<span class="brand-dot">.</span></a>
   </div>
-  <nav class="masthead-nav" aria-label="Main">
-    <a href="/" aria-current={isHome ? 'page' : undefined}>Front page</a>
-    <a href="/search" aria-current={isSearch ? 'page' : undefined}>Search</a>
+  <nav class="masthead-nav" aria-label="Principal">
+    <a href="/" aria-current={isHome ? 'page' : undefined}>Portada</a>
+    <a href="/search" aria-current={isSearch ? 'page' : undefined}>Búsqueda</a>
   </nav>
 </header>
 

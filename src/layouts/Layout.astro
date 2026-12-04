@@ -11,12 +11,12 @@ interface Props {
 
 const {
   title,
-  description = 'A classifieds-broadsheet storefront showing live listings from the eBay marketplace. Prices, conditions and sellers, set in print.',
+  description = 'El clasificado digital de las zapatillas: publicaciones en vivo del marketplace de eBay, con precios, tallas y condiciones impresas en papel cálido.',
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="es-CO">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -34,7 +34,7 @@ const {
     <ClientRouter />
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to content</a>
+    <a class="skip-link" href="#main">Saltar al contenido</a>
     <Header />
     <main id="main" class="site-main">
       <slot />

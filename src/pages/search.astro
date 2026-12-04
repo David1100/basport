@@ -48,18 +48,18 @@ const sellerParam =
 const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}`;
 ---
 
-<Layout title={q ? `“${q}” — search results · The Daily Lot` : 'Search · The Daily Lot'}>
+<Layout title={q ? `“${q}” — resultados · The Daily Lot` : 'Búsqueda · The Daily Lot'}>
   <section class="container page-head rise" style="--i:0">
-    <p class="kicker">Classifieds / Search</p>
+    <p class="kicker">Clasificados / Búsqueda</p>
     {
       sellerAllowlist.length > 0 && (
         <p class="kicker seller-kicker">
-          <span class="seller-kicker-label">From:</span>{' '}
+          <span class="seller-kicker-label">De:</span>{' '}
           <span class="seller-kicker-names">{activeSellers.join(' · ')}</span>
         </p>
       )
     }
-    <h1 class="page-title">{q ? `“${q}”` : 'Search the paper'}</h1>
+    <h1 class="page-title">{q ? `“${q}”` : 'Busca en el clasificado'}</h1>
     <div class="page-head-search">
       <SearchBar q={q} size="compact" id="search-page-input" />
     </div>
@@ -70,28 +70,35 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
       !q && (
         <StatusMessage
           tone="info"
-          title="Type something into the search box."
-          detail="Try “mechanical keyboard” or “film camera” — or start from the shortcuts on the front page."
+          title="Escribe algo para buscar…"
+          detail="Prueba “botas de cuero” o “zapatillas running” — o empieza por los atajos de la portada."
         />
       )
     }
 
-    {failure && <StatusMessage tone="error" title={failure.title} detail={failure.detail} />}
+    {
+      failure && (
+        <StatusMessage tone="error" title="No pudimos traer los resultados del marketplace.">
+          <p class="status-english" lang="en">{failure.title}</p>
+          <p class="status-english" lang="en">{failure.detail}</p>
+        </StatusMessage>
+      )
+    }
 
     {
       result && result.items.length === 0 && result.total === 0 && (
         <StatusMessage
           tone="info"
-          title={`Nothing in the paper for “${q}”.`}
-          detail="Check the spelling, or try a broader term."
+          title={`No hay resultados para “${q}”.`}
+          detail="Revisa la ortografía o prueba con un término más amplio."
         />
       )
     }
 
     {
       result && result.items.length === 0 && result.total > 0 && (
-        <StatusMessage tone="info" title="That page runs past the end of the results.">
-          <a href={firstPageHref}>Back to the first page</a>
+        <StatusMessage tone="info" title="Esa página se pasa del final de los resultados.">
+          <a href={firstPageHref}>Volver a la primera página</a>
         </StatusMessage>
       )
     }
@@ -100,10 +107,10 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
       result && result.items.length > 0 && (
         <>
           <p class="results-line">
-            <strong class="results-total">{result.total.toLocaleString('en-US')}</strong>
-            {result.total === 1 ? ' result' : ' results'} · showing
-            {(offset + 1).toLocaleString('en-US')}–
-            {Math.min(offset + result.items.length, result.total).toLocaleString('en-US')}
+            <strong class="results-total">{result.total.toLocaleString('es-CO')}</strong>
+            {result.total === 1 ? ' resultado' : ' resultados'} · mostrando
+            {(offset + 1).toLocaleString('es-CO')}–
+            {Math.min(offset + result.items.length, result.total).toLocaleString('es-CO')}
           </p>
           <ProductGrid items={result.items} />
           <Pagination
@@ -158,5 +165,15 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   .seller-kicker-names {
     text-transform: none;
     letter-spacing: 0.08em;
+  }
+
+  /* eBay/provider error strings stay verbatim in English (they quote exact
+     API failures); the Spanish copy around them carries the message. */
+  .status-english {
+    margin-top: 0.35rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
+    color: var(--ink-faint);
   }
 </style>

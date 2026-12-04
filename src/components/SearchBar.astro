@@ -11,20 +11,21 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 ---
 
 <form class:list={['searchbar', `searchbar--${size}`]} action="/search" method="get" role="search">
-  <label class="searchbar-label" for={id}>Search the marketplace</label>
+  <label class="searchbar-label" for={id}>Busca en el marketplace</label>
   <div class="searchbar-row">
     <input
       id={id}
       type="search"
       name="q"
       value={q}
-      placeholder="Try “vintage walkman”"
+      placeholder="Busca tenis, botas, marcas…"
+      aria-label="Buscar productos en el marketplace"
       autocomplete="off"
       autocapitalize="off"
       enterkeyhint="search"
       spellcheck="false"
     />
-    <button type="submit">Search</button>
+    <button type="submit">Buscar</button>
   </div>
 </form>
 

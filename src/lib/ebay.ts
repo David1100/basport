@@ -609,6 +609,27 @@ export function formatPrice(price: PriceView | null | undefined): string | null 
   return currency ? `${currency} ${value}` : value;
 }
 
+/**
+ * Browse API condition strings arrive in English ("New", "Pre-Owned", …).
+ * Map the common shoe-store ones onto neutral Spanish for display; anything
+ * unknown passes through untouched so no data is invented.
+ */
+const CONDITION_ES: Record<string, string> = {
+  'new': 'Nuevo',
+  'like new': 'Como nuevo',
+  'new with defects': 'Nuevo con defectos',
+  'pre-owned': 'Usado',
+  'used': 'Usado',
+  'unspecified': 'Sin especificar',
+};
+
+/** Spanish condition label, or null when the input is absent/blank. */
+export function mapCondition(condition: string | null | undefined): string | null {
+  const key = (condition ?? '').trim().toLowerCase();
+  if (!key) return null;
+  return CONDITION_ES[key] ?? (condition as string).trim();
+}
+
 const ERROR_HINTS: Record<EbayErrorCode, string> = {
   config: 'Credentials are read from the server environment (see .env.example).',
   auth: 'Double-check EBAY_CLIENT_ID and EBAY_CLIENT_SECRET, and that EBAY_ENV matches the key set you generated (production vs sandbox).',

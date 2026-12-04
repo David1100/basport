@@ -1,6 +1,6 @@
 ---
-// Colophon: the fine print of the broadsheet. eBay compliance lives here —
-// no checkout, everything points back to ebay.com.
+// Colophon: the fine print of the broadsheet. Text-only by hard rule — no
+// link here may navigate the customer to eBay or any external page.
 const year = new Date().getFullYear();
 ---
 
@@ -8,14 +8,13 @@ const year = new Date().getFullYear();
   <div class="colophon-inner">
     <p class="colophon-brand">The Daily Lot<span class="brand-dot">.</span></p>
     <p class="colophon-line">
-      Set fresh on every request: listings pulled live from the eBay Browse API, prices in the
-      seller's currency, checkout on eBay only.
+      Impreso en cada visita: anuncios tomados en vivo del Browse API de eBay, precios en la
+      moneda del vendedor, todo dentro de este sitio.
     </p>
     <p class="colophon-line">
-      An independent front page — not affiliated with or endorsed by eBay.
-      <a href="https://www.ebay.com" target="_blank" rel="noopener noreferrer">ebay.com</a>
+      Los productos mostrados provienen del marketplace de eBay. Sitio no afiliado a eBay.
     </p>
-    <p class="colophon-line colophon-fine">© {year} The Daily Lot · Printed on warm paper, powered by Astro.</p>
+    <p class="colophon-line colophon-fine">© {year} The Daily Lot · Impreso en papel cálido, hecho con Astro.</p>
   </div>
 </footer>
 
@@ -48,11 +47,6 @@ const year = new Date().getFullYear();
     color: var(--ink-soft);
   }
 
-  .colophon-line a {
-    text-underline-offset: 3px;
-    transition: color 120ms;
-  }
-
   .colophon-fine {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
@@ -63,11 +57,5 @@ const year = new Date().getFullYear();
 
   .brand-dot {
     color: var(--accent);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .colophon-line a:hover {
-      color: var(--accent);
-    }
   }
 </style>

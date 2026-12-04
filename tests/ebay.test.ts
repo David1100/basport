@@ -7,6 +7,7 @@ import {
   formatPrice,
   getItem,
   getSearchPage,
+  mapCondition,
   parseTokenResponse,
   stripHtml,
   type EbayEnvConfig,
@@ -488,6 +489,24 @@ describe('formatPrice', () => {
     expect(formatPrice(null)).toBeNull();
     expect(formatPrice({ value: '', currency: 'USD' })).toBeNull();
     expect(formatPrice({ value: 'contact seller', currency: 'USD' })).toBe('USD contact seller');
+  });
+});
+
+describe('mapCondition', () => {
+  it('maps the common English condition strings to Spanish', () => {
+    expect(mapCondition('New')).toBe('Nuevo');
+    expect(mapCondition('NEW')).toBe('Nuevo');
+    expect(mapCondition('Like New')).toBe('Como nuevo');
+    expect(mapCondition('Pre-Owned')).toBe('Usado');
+    expect(mapCondition('Used')).toBe('Usado');
+    expect(mapCondition('New with defects')).toBe('Nuevo con defectos');
+    expect(mapCondition('Unspecified')).toBe('Sin especificar');
+  });
+
+  it('passes unknown conditions through untouched and nulls empty input', () => {
+    expect(mapCondition('Very Good')).toBe('Very Good');
+    expect(mapCondition(null)).toBeNull();
+    expect(mapCondition('   ')).toBeNull();
   });
 });
 

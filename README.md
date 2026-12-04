@@ -19,6 +19,22 @@ real multi-page site that *navigates* like an SPA.
 - **Failures are notices, not crashes.** Every eBay failure (missing
   credentials, 401 invalid client, 429 rate limit, 404 listing, network)
   becomes a boxed `StatusMessage` on the page.
+- **Spanish-first UI (es-CO).** All customer-facing copy is neutral
+  professional Spanish (`<html lang="es-CO">`); product titles and
+  descriptions stay exactly as the sellers listed them, and eBay/provider
+  error strings are kept verbatim in English inside a Spanish wrapper.
+- **Shoe sizes ("tallas") are first-class.** Search summaries carry no size
+  aspect, so grid cards derive the size from the listing title with a
+  conservative anchored regex (`src/lib/size.ts`: keyword `size|sz|talla`,
+  `US/UK/EU` token or gender word required — bare numbers like "Air Max 90"
+  or "$120" never match). The item detail page prefers the Browse API primary
+  `size` field and `localizedAspects` (US > EU > UK > generic priority), with
+  the title extractor as last resort. English condition strings ("New",
+  "Pre-Owned", …) are mapped to Spanish for display.
+- **Nothing navigates off-site.** Photo, title and product links stay on the
+  local `/item/…` pages; there are no outbound eBay links and no
+  `target="_blank"` anywhere — the footer's non-affiliation disclaimer is
+  text-only. (Google Fonts `<link>`s are resources, not navigation.)
 - **Optional seller scope.** Set `EBAY_SELLERS=adidas,reebok,official_shoebacca`
   and every search is scoped to those eBay stores via the Browse API
   `filter=sellers:{a|b}` parameter; a `?sellers=` URL value is sanitized
@@ -31,7 +47,7 @@ real multi-page site that *navigates* like an SPA.
 | ------------ | ------------------------------------------------------------ |
 | Framework    [Astro ^5](https://astro.build) + TypeScript strict (`astro/tsconfigs/strict`) |
 | Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` only on `/search` and `/item/[id]` |
-| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts` |
+| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts` and `src/lib/size.ts` |
 | Fonts        Google Fonts: Fraunces (display), Archivo (body), IBM Plex Mono (prices/labels) |
 | Client JS    None beyond Astro's ClientRouter runtime                      |
 
@@ -75,8 +91,10 @@ src/
   pages/search.astro          on-demand: results + pagination (prerender=false)
   pages/item/[id].astro       on-demand: listing detail (prerender=false)
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping
+  lib/size.ts                 shoe-size extraction (title regex + item aspects)
   styles/global.css           design tokens + base + motion
-tests/ebay.test.ts            vitest suite for src/lib/ebay.ts
+tests/ebay.test.ts            vitest suite for src/lib/ebay.ts (+ sellers allowlist)
+tests/size.test.ts            vitest suite for the size extraction module
 ```
 
 ## Scripts
@@ -86,20 +104,23 @@ tests/ebay.test.ts            vitest suite for src/lib/ebay.ts
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (32 unit tests for the eBay lib + seller allowlist) |
+| `npm run test`    | `vitest run` (49 unit tests: eBay lib, seller allowlist, size extraction) |
 
 ## Verification performed
 
-- `npx vitest run` → 32 passed (32).
+- `npx vitest run` → 49 passed (49).
 - `npm run build` → completes with the Node adapter; `/` prerendered,
   `/search` + `/item/[id]` left on-demand.
-- Dev smoke without credentials → `/` and `/search?q=drone` both return HTTP
-  200 with the graceful StatusMessage state (no stack trace).
+- Dev smoke (live credentials) → `/`, `/search?q=sneakers` and an `/item/…`
+  page return HTTP 200 with the Spanish UI, size chips on the cards and zero
+  outbound `href="https://…"` navigation (fonts are link resources only).
 
 ## Compliance notes
 
-- No checkout flow exists: buying happens only through outbound links to
-  `itemWebUrl` (`target="_blank" rel="noopener noreferrer"`).
+- Nothing on the storefront navigates the customer to eBay or any external
+  page: there are no outbound product links and no `target="_blank"`; the
+  footer's eBay non-affiliation disclaimer is plain text, no `<a>`.
 - eBay description HTML is never raw-embedded — it is stripped to plain text
   server-side (`stripHtml`).
-- The footer states the site is not affiliated with or endorsed by eBay.
+- The UI is Spanish (es-CO); listing titles and descriptions are shown as the
+  sellers wrote them.

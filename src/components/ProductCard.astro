@@ -1,8 +1,9 @@
 ---
-// One listing as a classified ad. Internal link goes to the local detail
-// page; the outbound link goes to eBay (target _blank, rel noopener).
-// Links are never nested — photo, title and outbound link are separate <a>s.
-import { formatPrice, type SearchItemView } from '../lib/ebay';
+// One listing as a classified ad. Both links go to the LOCAL detail page —
+// nothing on the card navigates off-site (T9 hard rule). Links are never
+// nested: photo and title are separate <a>s.
+import { formatPrice, mapCondition, type SearchItemView } from '../lib/ebay';
+import { sizeLabel } from '../lib/size';
 
 interface Props {
   item: SearchItemView;
@@ -13,14 +14,18 @@ const { item, index = 0 } = Astro.props;
 
 const detailHref = item.id ? `/item/${encodeURIComponent(item.id)}` : null;
 const price = formatPrice(item.price);
+const condition = mapCondition(item.condition) ?? 'Condición no indicada';
 const shippingCost = item.shipping ? Number.parseFloat(item.shipping.value) : NaN;
 const shippingText =
   item.shipping === null
     ? null
     : Number.isFinite(shippingCost) && shippingCost === 0
-      ? 'Free shipping'
-      : `Shipping ${formatPrice(item.shipping) ?? 'see listing'}`;
-const meta = [item.sellerName ?? 'Unknown seller', item.itemLocation]
+      ? 'Envío gratis'
+      : `Envío ${formatPrice(item.shipping) ?? 'a consultar'}`;
+const meta = [
+  item.sellerName ? `por ${item.sellerName}` : 'por vendedor desconocido',
+  item.itemLocation,
+]
   .filter((part): part is string => Boolean(part))
   .join(' · ');
 ---
@@ -37,31 +42,20 @@ const meta = [item.sellerName ?? 'Unknown seller', item.itemLocation]
         item.imageUrl ? (
           <img src={item.imageUrl} alt="" loading="lazy" width="500" height="500" />
         ) : (
-          <span class="product-card-photo-fallback">No photo furnished</span>
+          <span class="product-card-photo-fallback">Sin foto</span>
         )
       }
     </a>
   )}
   <div class="product-card-body">
-    <p class="product-card-condition">{item.condition ?? 'Condition not listed'}</p>
+    <p class="product-card-condition">{condition}</p>
     <h3 class="product-card-title">
       {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
     </h3>
-    <p class="product-card-price">{price ?? 'Price on request'}</p>
+    {item.size && <p class="product-card-size">Talla {sizeLabel(item.size)}</p>}
+    <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
     {shippingText && <p class="product-card-shipping">{shippingText}</p>}
     <p class="product-card-meta">{meta}</p>
-    {
-      item.itemWebUrl && (
-        <a
-          class="product-card-outbound"
-          href={item.itemWebUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          View on eBay<span aria-hidden="true"> ↗</span>
-        </a>
-      )
-    }
   </div>
 </article>
 
@@ -160,25 +154,31 @@ const meta = [item.sellerName ?? 'Unknown seller', item.itemLocation]
     color: var(--ink-soft);
   }
 
+  /* Size chip: mono, tabular numerals, ink outline on the paper wash — the
+     broadsheet way of printing a spec line. Stays clear of the vermilion
+     accent, which is reserved for prices and CTAs. */
+  .product-card-size {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.55rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: var(--wash);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+  }
+
   .product-card-meta {
     font-size: var(--text-sm);
     color: var(--ink-faint);
     border-top: 1px solid var(--rule);
     padding-top: 0.55rem;
-  }
-
-  .product-card-outbound {
-    align-self: flex-start;
-    padding: 0.35rem 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--ink-soft);
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
-    text-underline-offset: 3px;
-    transition: color 120ms, text-decoration-color 120ms;
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -193,11 +193,6 @@ const meta = [item.sellerName ?? 'Unknown seller', item.itemLocation]
       text-decoration-color: var(--accent);
       text-decoration-thickness: 2px;
       text-underline-offset: 3px;
-    }
-
-    .product-card-outbound:hover {
-      color: var(--accent);
-      text-decoration-color: var(--accent);
     }
   }
 </style>

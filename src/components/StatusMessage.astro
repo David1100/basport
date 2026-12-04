@@ -12,7 +12,7 @@ const { tone = 'info', title, detail } = Astro.props;
 ---
 
 <div class:list={['status', `status--${tone}`]} role={tone === 'error' ? 'alert' : 'status'}>
-  <p class="status-kicker">{tone === 'error' ? 'Notice — action needed' : 'Notice'}</p>
+  <p class="status-kicker">{tone === 'error' ? 'Aviso — acción necesaria' : 'Aviso'}</p>
   <p class="status-title">{title}</p>
   {detail && <p class="status-detail">{detail}</p>}
   <slot />

@@ -5,10 +5,18 @@ import Layout from '../layouts/Layout.astro';
 import SearchBar from '../components/SearchBar.astro';
 import { allowedSellers } from '../lib/ebay';
 
-const presets = ['sneakers', 'lego', 'vinyl', 'watches'] as const;
-const presetLinks = presets.map((keyword) => ({
-  label: keyword,
-  href: `/search?q=${encodeURIComponent(keyword)}`,
+// Preset chips show es-CO labels but keep English queries — the sellers'
+// listings and eBay's relevance are English, so the search terms stay as the
+// marketplace wrote them.
+const presets = [
+  { label: 'Tenis', q: 'sneakers' },
+  { label: 'Botas', q: 'boots' },
+  { label: 'Zapatos formales', q: 'dress shoes' },
+  { label: 'Ediciones limitadas', q: 'limited edition' },
+] as const;
+const presetLinks = presets.map((preset) => ({
+  label: preset.label,
+  href: `/search?q=${encodeURIComponent(preset.q)}`,
 }));
 
 // Seller store chips derive from the server-side EBAY_SELLERS allowlist, read
@@ -20,18 +28,18 @@ const sellerStores = allowedSellers().map((seller) => ({
 }));
 ---
 
-<Layout title="The Daily Lot — live eBay listings, set in print">
+<Layout title="The Daily Lot — el clasificado de las zapatillas">
   <section class="container hero">
-    <p class="kicker hero-kicker rise" style="--i:0">Vol. 1 · Classifieds, but make them live</p>
+    <p class="kicker hero-kicker rise" style="--i:0">Vol. 1 · Clasificados, pero en vivo</p>
     <h1 class="hero-title rise" style="--i:1">
-      All the world's listings,<br />
-      <em>fresh off the auction floor.</em>
+      El clasificado de las zapatillas,<br />
+      <em>impreso al momento, cada visita.</em>
     </h1>
     <div class="hero-search rise" style="--i:2">
       <SearchBar q="" size="hero" />
     </div>
     <p class="hero-presets rise" style="--i:3">
-      <span class="hero-presets-label">Start from the classifieds:</span>
+      <span class="hero-presets-label">Empieza por un aviso:</span>
       {presetLinks.map((preset, i) => (
         <>
           <a href={preset.href}>{preset.label}</a>
@@ -46,7 +54,7 @@ const sellerStores = allowedSellers().map((seller) => ({
   {
     sellerStores.length > 0 && (
       <section class="container seller-stores rise" style="--i:4" aria-labelledby="seller-stores-title">
-        <p class="kicker" id="seller-stores-title">Seller stores</p>
+        <p class="kicker" id="seller-stores-title">Tiendas</p>
         <ul class="seller-stores-chips">
           {sellerStores.map((store) => (
             <li>
@@ -61,26 +69,26 @@ const sellerStores = allowedSellers().map((seller) => ({
   <section class="container home-columns rise" style="--i:5">
     <div class="home-column">
       <p class="home-column-index">01</p>
-      <h2 class="section-title">Search the wire</h2>
+      <h2 class="section-title">Busca el catálogo</h2>
       <p class="home-column-copy">
-        Every query runs against the live eBay Browse API on our server. Your keys stay in the
-        printing room — the browser never sees them.
+        Cada búsqueda corre contra la API de eBay en nuestro servidor. Tus claves se quedan en la
+        sala de impresión — el navegador jamás las ve.
       </p>
     </div>
     <div class="home-column">
       <p class="home-column-index">02</p>
-      <h2 class="section-title">Read the listing</h2>
+      <h2 class="section-title">Lee el aviso</h2>
       <p class="home-column-copy">
-        Every ad opens on its own page: the big photo, the price in tabular figures, the condition,
-        the seller, and the fine print stripped to readable text.
+        Cada anuncio abre en su propia página: la foto grande, el precio en cifras tabulares, la
+        talla, la condición, el vendedor y la letra chica en texto legible.
       </p>
     </div>
     <div class="home-column">
       <p class="home-column-index">03</p>
-      <h2 class="section-title">Buy on eBay</h2>
+      <h2 class="section-title">Todo dentro del sitio</h2>
       <p class="home-column-copy">
-        No checkout happens here. When one strikes your fancy, follow the outbound link and settle
-        it on eBay proper.
+        Sin enlaces externos ni redirecciones: tallas, precios y detalles se consultan aquí mismo,
+        de la portada a la última página.
       </p>
     </div>
   </section>

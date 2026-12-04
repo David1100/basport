@@ -3,10 +3,18 @@ export const prerender = false;
 
 // On-demand listing page: the frontmatter runs server-side per request.
 // The description is always stripped to plain text — eBay HTML is never
-// raw-embedded — and every failure lands in a StatusMessage.
+// raw-embedded — every failure lands in a StatusMessage, and nothing here
+// navigates the customer off-site (T9 hard rule: no eBay button).
 import Layout from '../../layouts/Layout.astro';
 import StatusMessage from '../../components/StatusMessage.astro';
-import { explainEbayError, formatPrice, getItem, type ItemDetailView } from '../../lib/ebay';
+import {
+  explainEbayError,
+  formatPrice,
+  getItem,
+  mapCondition,
+  type ItemDetailView,
+} from '../../lib/ebay';
+import { sizeLabel } from '../../lib/size';
 
 const rawId = Astro.params.id ?? '';
 let id = rawId;
@@ -18,52 +26,65 @@ try {
 
 let item: ItemDetailView | null = null;
 let failure: { title: string; detail: string } | null = null;
+// explainEbayError's strings stay in English (they quote exact API failures);
+// the Spanish copy wraps them, so they are kept apart for rendering.
+let provider: { title: string; detail: string } | null = null;
 
 if (!id.trim()) {
   failure = {
-    title: 'This listing is missing its number.',
-    detail: 'Check the link and try again.',
+    title: 'A este aviso le falta su número.',
+    detail: 'Revisa el enlace e inténtalo de nuevo.',
   };
 } else {
   try {
     item = await getItem(id);
   } catch (err) {
-    failure = explainEbayError(err);
+    provider = explainEbayError(err);
+    failure = { title: 'No pudimos abrir este aviso.', detail: '' };
   }
 }
 
 const price = item ? formatPrice(item.price) : null;
+const size = item?.size ?? null;
 const shippingCost = item?.shipping ? Number.parseFloat(item.shipping.value) : NaN;
 const shippingText = !item
   ? null
   : item.shipping === null
-    ? 'See the listing on eBay'
+    ? 'No indicado'
     : Number.isFinite(shippingCost) && shippingCost === 0
-      ? 'Free shipping'
-      : (formatPrice(item.shipping) ?? 'See the listing on eBay');
+      ? 'Envío gratis'
+      : (formatPrice(item.shipping) ?? 'No indicado');
 
 const facts = item
   ? [
-      { term: 'Condition', entry: item.condition ?? 'Not listed' },
-      { term: 'Seller', entry: item.sellerName ?? 'Unknown' },
-      { term: 'Location', entry: item.itemLocation ?? 'Not listed' },
-      { term: 'Shipping', entry: shippingText ?? 'See the listing on eBay' },
+      { term: 'Talla', entry: size ? sizeLabel(size) : 'No indicada' },
+      { term: 'Condición', entry: mapCondition(item.condition) ?? 'No indicada' },
+      { term: 'Vendedor', entry: item.sellerName ?? 'Desconocido' },
+      { term: 'Ubicación', entry: item.itemLocation ?? 'No indicada' },
+      { term: 'Envío', entry: shippingText ?? 'No indicado' },
       {
-        term: 'Available',
-        entry: item.quantity === null ? 'See the listing on eBay' : String(item.quantity),
+        term: 'Disponible',
+        entry: item.quantity === null ? 'No indicado' : String(item.quantity),
       },
     ]
   : [];
 ---
 
-<Layout title={item ? `${item.title} · The Daily Lot` : 'Listing · The Daily Lot'}>
+<Layout title={item ? `${item.title} · The Daily Lot` : 'Aviso · The Daily Lot'}>
   <section class="container">
     {
       failure && (
         <div class="item-missing rise" style="--i:0">
-          <StatusMessage tone="error" title={failure.title} detail={failure.detail} />
+          <StatusMessage tone="error" title={failure.title} detail={provider ? undefined : failure.detail}>
+            {provider && (
+              <>
+                <p class="status-english" lang="en">{provider.title}</p>
+                <p class="status-english" lang="en">{provider.detail}</p>
+              </>
+            )}
+          </StatusMessage>
           <p class="item-back">
-            <a href="/">← Back to the front page</a>
+            <a href="/">← Volver a la portada</a>
           </p>
         </div>
       )
@@ -72,21 +93,24 @@ const facts = item
     {
       item && (
         <article class="item rise" style="--i:0">
-          <p class="kicker">Classifieds / Listing</p>
+          <p class="kicker">Clasificados / Aviso</p>
           <div class="item-layout">
             <figure class="item-photo">
               {
                 item.imageUrl ? (
                   <img src={item.imageUrl} alt={item.title} width="800" height="800" />
                 ) : (
-                  <div class="item-photo-fallback">No photo furnished</div>
+                  <div class="item-photo-fallback">Sin foto</div>
                 )
               }
             </figure>
 
             <div class="item-info">
               <h1 class="item-title">{item.title}</h1>
-              <p class="item-price">{price ?? 'Price on request'}</p>
+              <p class="item-price-row">
+                <span class="item-price">{price ?? 'Precio a consultar'}</span>
+                {size && <span class="item-size-chip">Talla {sizeLabel(size)}</span>}
+              </p>
               <dl class="item-facts">
                 {
                   facts.map((fact) => (
@@ -98,27 +122,15 @@ const facts = item
                 }
               </dl>
               <div class="item-actions">
-                {
-                  item.itemWebUrl && (
-                    <a
-                      class="btn btn--primary"
-                      href={item.itemWebUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Read the full listing on eBay<span aria-hidden="true"> ↗</span>
-                    </a>
-                  )
-                }
-                <a class="btn btn--ghost" href="/search">Back to search</a>
+                <a class="btn btn--ghost" href="/search">← Volver a la búsqueda</a>
               </div>
             </div>
           </div>
 
           {
             item.descriptionText && (
-              <section class="item-description" aria-label="Seller's description">
-                <h2 class="section-title item-description-title">The fine print</h2>
+              <section class="item-description" aria-label="Descripción del vendedor">
+                <h2 class="section-title item-description-title">Descripción</h2>
                 <p class="item-description-text">{item.descriptionText}</p>
               </section>
             )
@@ -190,13 +202,48 @@ const facts = item
     font-weight: 900;
   }
 
-  .item-price {
+  .item-price-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
     margin-top: 0.6rem;
+  }
+
+  .item-price {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-2xl);
     font-weight: 600;
     color: var(--accent);
+  }
+
+  /* Size chip beside the price: mono, tabular numerals, ink outline on the
+     paper wash — vermilion stays reserved for the price itself. */
+  .item-size-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.65rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: var(--wash);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+  }
+
+  /* eBay/provider error strings stay verbatim in English; the Spanish copy
+     around them carries the message. */
+  .status-english {
+    margin-top: 0.35rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
+    color: var(--ink-faint);
   }
 
   .item-facts {
