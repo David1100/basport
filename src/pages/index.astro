@@ -1,0 +1,147 @@
+---
+// Front page — fully prerendered (static). No eBay call happens here: the
+// hero carries the SearchBar and preset classifieds, all plain links/forms.
+import Layout from '../layouts/Layout.astro';
+import SearchBar from '../components/SearchBar.astro';
+
+const presets = ['sneakers', 'lego', 'vinyl', 'watches'] as const;
+const presetLinks = presets.map((keyword) => ({
+  label: keyword,
+  href: `/search?q=${encodeURIComponent(keyword)}`,
+}));
+---
+
+<Layout title="The Daily Lot — live eBay listings, set in print">
+  <section class="container hero">
+    <p class="kicker hero-kicker rise" style="--i:0">Vol. 1 · Classifieds, but make them live</p>
+    <h1 class="hero-title rise" style="--i:1">
+      All the world's listings,<br />
+      <em>fresh off the auction floor.</em>
+    </h1>
+    <div class="hero-search rise" style="--i:2">
+      <SearchBar q="" size="hero" />
+    </div>
+    <p class="hero-presets rise" style="--i:3">
+      <span class="hero-presets-label">Start from the classifieds:</span>
+      {presetLinks.map((preset, i) => (
+        <>
+          <a href={preset.href}>{preset.label}</a>
+          {i < presetLinks.length - 1 && (
+            <span class="hero-presets-sep" aria-hidden="true"> · </span>
+          )}
+        </>
+      ))}
+    </p>
+  </section>
+
+  <section class="container home-columns rise" style="--i:4">
+    <div class="home-column">
+      <p class="home-column-index">01</p>
+      <h2 class="section-title">Search the wire</h2>
+      <p class="home-column-copy">
+        Every query runs against the live eBay Browse API on our server. Your keys stay in the
+        printing room — the browser never sees them.
+      </p>
+    </div>
+    <div class="home-column">
+      <p class="home-column-index">02</p>
+      <h2 class="section-title">Read the listing</h2>
+      <p class="home-column-copy">
+        Every ad opens on its own page: the big photo, the price in tabular figures, the condition,
+        the seller, and the fine print stripped to readable text.
+      </p>
+    </div>
+    <div class="home-column">
+      <p class="home-column-index">03</p>
+      <h2 class="section-title">Buy on eBay</h2>
+      <p class="home-column-copy">
+        No checkout happens here. When one strikes your fancy, follow the outbound link and settle
+        it on eBay proper.
+      </p>
+    </div>
+  </section>
+</Layout>
+
+<style>
+  .hero {
+    text-align: center;
+    padding-top: var(--space-5);
+  }
+
+  .hero-title {
+    margin-top: 0.8rem;
+    font-size: var(--text-3xl);
+    font-weight: 900;
+  }
+
+  .hero-title em {
+    font-style: italic;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .hero-search {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-4);
+  }
+
+  .hero-presets {
+    margin-top: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .hero-presets-label {
+    margin-right: 0.6rem;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+  }
+
+  .hero-presets a {
+    text-decoration: underline;
+    text-decoration-color: var(--rule);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+    transition: color 120ms, text-decoration-color 120ms;
+  }
+
+  .hero-presets-sep {
+    color: var(--ink-faint);
+  }
+
+  .home-columns {
+    margin-top: var(--space-6);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: var(--space-4);
+  }
+
+  .home-column-index {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--ink-faint);
+  }
+
+  .home-column .section-title {
+    margin-top: 0.2rem;
+  }
+
+  .home-column-copy {
+    margin-top: 0.5rem;
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
+    max-width: 22rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hero-presets a:hover {
+      color: var(--accent);
+      text-decoration-color: var(--accent);
+    }
+  }
+</style>

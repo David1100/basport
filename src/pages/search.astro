@@ -1,0 +1,126 @@
+---
+export const prerender = false;
+
+// On-demand results page: the frontmatter runs on the Node server for every
+// request, so eBay credentials never reach the browser. Any failure lands in
+// a StatusMessage — never a stack trace.
+import Layout from '../layouts/Layout.astro';
+import SearchBar from '../components/SearchBar.astro';
+import ProductGrid from '../components/ProductGrid.astro';
+import Pagination from '../components/Pagination.astro';
+import StatusMessage from '../components/StatusMessage.astro';
+import { explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
+
+const DEFAULT_LIMIT = 24;
+const MAX_LIMIT = 48;
+const MAX_OFFSET = 10_000;
+
+const params = Astro.url.searchParams;
+const q = (params.get('q') ?? '').trim();
+const rawLimit = Number.parseInt(params.get('limit') ?? '', 10);
+const rawOffset = Number.parseInt(params.get('offset') ?? '', 10);
+const limit = Number.isNaN(rawLimit)
+  ? DEFAULT_LIMIT
+  : Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
+const offset = Number.isNaN(rawOffset) ? 0 : Math.min(Math.max(rawOffset, 0), MAX_OFFSET);
+
+let result: SearchResult | null = null;
+let failure: { title: string; detail: string } | null = null;
+
+if (q) {
+  try {
+    result = await getSearchPage({ q, limit, offset });
+  } catch (err) {
+    failure = explainEbayError(err);
+  }
+}
+
+const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0`;
+---
+
+<Layout title={q ? `“${q}” — search results · The Daily Lot` : 'Search · The Daily Lot'}>
+  <section class="container page-head rise" style="--i:0">
+    <p class="kicker">Classifieds / Search</p>
+    <h1 class="page-title">{q ? `“${q}”` : 'Search the paper'}</h1>
+    <div class="page-head-search">
+      <SearchBar q={q} size="compact" id="search-page-input" />
+    </div>
+  </section>
+
+  <section class="container page-body">
+    {
+      !q && (
+        <StatusMessage
+          tone="info"
+          title="Type something into the search box."
+          detail="Try “mechanical keyboard” or “film camera” — or start from the shortcuts on the front page."
+        />
+      )
+    }
+
+    {failure && <StatusMessage tone="error" title={failure.title} detail={failure.detail} />}
+
+    {
+      result && result.items.length === 0 && result.total === 0 && (
+        <StatusMessage
+          tone="info"
+          title={`Nothing in the paper for “${q}”.`}
+          detail="Check the spelling, or try a broader term."
+        />
+      )
+    }
+
+    {
+      result && result.items.length === 0 && result.total > 0 && (
+        <StatusMessage tone="info" title="That page runs past the end of the results.">
+          <a href={firstPageHref}>Back to the first page</a>
+        </StatusMessage>
+      )
+    }
+
+    {
+      result && result.items.length > 0 && (
+        <>
+          <p class="results-line">
+            <strong class="results-total">{result.total.toLocaleString('en-US')}</strong>
+            {result.total === 1 ? ' result' : ' results'} · showing
+            {(offset + 1).toLocaleString('en-US')}–
+            {Math.min(offset + result.items.length, result.total).toLocaleString('en-US')}
+          </p>
+          <ProductGrid items={result.items} />
+          <Pagination q={q} offset={offset} limit={limit} total={result.total} />
+        </>
+      )
+    }
+  </section>
+</Layout>
+
+<style>
+  .page-head {
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: var(--space-5);
+  }
+
+  .page-title {
+    margin: 0.4rem 0 var(--space-3);
+    font-size: var(--text-2xl);
+    font-weight: 900;
+  }
+
+  .page-head-search :global(.searchbar) {
+    max-width: 34rem;
+  }
+
+  .results-line {
+    margin-bottom: var(--space-3);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+  }
+
+  .results-total {
+    color: var(--ink);
+    font-weight: 700;
+  }
+</style>

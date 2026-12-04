@@ -1,0 +1,258 @@
+---
+export const prerender = false;
+
+// On-demand listing page: the frontmatter runs server-side per request.
+// The description is always stripped to plain text — eBay HTML is never
+// raw-embedded — and every failure lands in a StatusMessage.
+import Layout from '../../layouts/Layout.astro';
+import StatusMessage from '../../components/StatusMessage.astro';
+import { explainEbayError, formatPrice, getItem, type ItemDetailView } from '../../lib/ebay';
+
+const rawId = Astro.params.id ?? '';
+let id = rawId;
+try {
+  id = decodeURIComponent(rawId);
+} catch {
+  // Malformed escape sequence — fall back to the raw segment.
+}
+
+let item: ItemDetailView | null = null;
+let failure: { title: string; detail: string } | null = null;
+
+if (!id.trim()) {
+  failure = {
+    title: 'This listing is missing its number.',
+    detail: 'Check the link and try again.',
+  };
+} else {
+  try {
+    item = await getItem(id);
+  } catch (err) {
+    failure = explainEbayError(err);
+  }
+}
+
+const price = item ? formatPrice(item.price) : null;
+const shippingCost = item?.shipping ? Number.parseFloat(item.shipping.value) : NaN;
+const shippingText = !item
+  ? null
+  : item.shipping === null
+    ? 'See the listing on eBay'
+    : Number.isFinite(shippingCost) && shippingCost === 0
+      ? 'Free shipping'
+      : (formatPrice(item.shipping) ?? 'See the listing on eBay');
+
+const facts = item
+  ? [
+      { term: 'Condition', entry: item.condition ?? 'Not listed' },
+      { term: 'Seller', entry: item.sellerName ?? 'Unknown' },
+      { term: 'Location', entry: item.itemLocation ?? 'Not listed' },
+      { term: 'Shipping', entry: shippingText ?? 'See the listing on eBay' },
+      {
+        term: 'Available',
+        entry: item.quantity === null ? 'See the listing on eBay' : String(item.quantity),
+      },
+    ]
+  : [];
+---
+
+<Layout title={item ? `${item.title} · The Daily Lot` : 'Listing · The Daily Lot'}>
+  <section class="container">
+    {
+      failure && (
+        <div class="item-missing rise" style="--i:0">
+          <StatusMessage tone="error" title={failure.title} detail={failure.detail} />
+          <p class="item-back">
+            <a href="/">← Back to the front page</a>
+          </p>
+        </div>
+      )
+    }
+
+    {
+      item && (
+        <article class="item rise" style="--i:0">
+          <p class="kicker">Classifieds / Listing</p>
+          <div class="item-layout">
+            <figure class="item-photo">
+              {
+                item.imageUrl ? (
+                  <img src={item.imageUrl} alt={item.title} width="800" height="800" />
+                ) : (
+                  <div class="item-photo-fallback">No photo furnished</div>
+                )
+              }
+            </figure>
+
+            <div class="item-info">
+              <h1 class="item-title">{item.title}</h1>
+              <p class="item-price">{price ?? 'Price on request'}</p>
+              <dl class="item-facts">
+                {
+                  facts.map((fact) => (
+                    <div class="item-fact">
+                      <dt>{fact.term}</dt>
+                      <dd>{fact.entry}</dd>
+                    </div>
+                  ))
+                }
+              </dl>
+              <div class="item-actions">
+                {
+                  item.itemWebUrl && (
+                    <a
+                      class="btn btn--primary"
+                      href={item.itemWebUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Read the full listing on eBay<span aria-hidden="true"> ↗</span>
+                    </a>
+                  )
+                }
+                <a class="btn btn--ghost" href="/search">Back to search</a>
+              </div>
+            </div>
+          </div>
+
+          {
+            item.descriptionText && (
+              <section class="item-description" aria-label="Seller's description">
+                <h2 class="section-title item-description-title">The fine print</h2>
+                <p class="item-description-text">{item.descriptionText}</p>
+              </section>
+            )
+          }
+        </article>
+      )
+    }
+  </section>
+</Layout>
+
+<style>
+  .item-back {
+    margin-top: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .item-back a {
+    text-decoration: none;
+    color: var(--ink-soft);
+    transition: color 120ms;
+  }
+
+  .item-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--space-5);
+    margin-top: var(--space-3);
+  }
+
+  @media (max-width: 760px) {
+    .item-layout {
+      grid-template-columns: 1fr;
+      gap: var(--space-4);
+    }
+  }
+
+  .item-photo {
+    margin: 0;
+    background: var(--wash);
+    border: 1px solid var(--ink);
+    box-shadow: var(--shadow-card);
+  }
+
+  .item-photo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+  }
+
+  .item-photo-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1 / 1;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+    text-align: center;
+    padding: var(--space-3);
+  }
+
+  .item-title {
+    font-size: var(--text-2xl);
+    font-weight: 900;
+  }
+
+  .item-price {
+    margin-top: 0.6rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .item-facts {
+    margin: var(--space-3) 0 0;
+    border-top: 2px solid var(--ink);
+  }
+
+  .item-fact {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block: 0.55rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .item-fact dt {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+  }
+
+  .item-fact dd {
+    margin: 0;
+    font-size: var(--text-sm);
+    text-align: right;
+  }
+
+  .item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+  }
+
+  .item-description {
+    max-width: 46rem;
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+  }
+
+  .item-description-title {
+    margin-bottom: var(--space-2);
+  }
+
+  .item-description-text {
+    color: var(--ink-soft);
+    white-space: pre-line; /* stripHtml keeps \n as intended line breaks */
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .item-back a:hover {
+      color: var(--accent);
+    }
+  }
+</style>
