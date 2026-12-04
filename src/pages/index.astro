@@ -3,11 +3,20 @@
 // hero carries the SearchBar and preset classifieds, all plain links/forms.
 import Layout from '../layouts/Layout.astro';
 import SearchBar from '../components/SearchBar.astro';
+import { allowedSellers } from '../lib/ebay';
 
 const presets = ['sneakers', 'lego', 'vinyl', 'watches'] as const;
 const presetLinks = presets.map((keyword) => ({
   label: keyword,
   href: `/search?q=${encodeURIComponent(keyword)}`,
+}));
+
+// Seller store chips derive from the server-side EBAY_SELLERS allowlist, read
+// at build time on this static page. No allowlist configured → no strip, and
+// /search behaves exactly as before (whole marketplace).
+const sellerStores = allowedSellers().map((seller) => ({
+  label: seller,
+  href: `/search?q=${encodeURIComponent('sneakers')}&sellers=${encodeURIComponent(seller)}`,
 }));
 ---
 
@@ -34,7 +43,22 @@ const presetLinks = presets.map((keyword) => ({
     </p>
   </section>
 
-  <section class="container home-columns rise" style="--i:4">
+  {
+    sellerStores.length > 0 && (
+      <section class="container seller-stores rise" style="--i:4" aria-labelledby="seller-stores-title">
+        <p class="kicker" id="seller-stores-title">Seller stores</p>
+        <ul class="seller-stores-chips">
+          {sellerStores.map((store) => (
+            <li>
+              <a class="seller-chip" href={store.href}>{store.label}</a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  <section class="container home-columns rise" style="--i:5">
     <div class="home-column">
       <p class="home-column-index">01</p>
       <h2 class="section-title">Search the wire</h2>
@@ -112,6 +136,42 @@ const presetLinks = presets.map((keyword) => ({
     color: var(--ink-faint);
   }
 
+  .seller-stores {
+    margin-top: var(--space-6);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+  }
+
+  .seller-stores-chips {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+  }
+
+  .seller-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.4rem 1rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    transition: color 120ms, border-color 120ms, background-color 120ms,
+      transform 120ms var(--ease-out);
+  }
+
+  .seller-chip:active {
+    transform: scale(0.98);
+    background: var(--accent-wash);
+  }
+
   .home-columns {
     margin-top: var(--space-6);
     padding-top: var(--space-4);
@@ -142,6 +202,11 @@ const presetLinks = presets.map((keyword) => ({
     .hero-presets a:hover {
       color: var(--accent);
       text-decoration-color: var(--accent);
+    }
+
+    .seller-chip:hover {
+      color: var(--accent);
+      border-color: var(--accent);
     }
   }
 </style>

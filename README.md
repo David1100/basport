@@ -19,6 +19,11 @@ real multi-page site that *navigates* like an SPA.
 - **Failures are notices, not crashes.** Every eBay failure (missing
   credentials, 401 invalid client, 429 rate limit, 404 listing, network)
   becomes a boxed `StatusMessage` on the page.
+- **Optional seller scope.** Set `EBAY_SELLERS=adidas,reebok,official_shoebacca`
+  and every search is scoped to those eBay stores via the Browse API
+  `filter=sellers:{a|b}` parameter; a `?sellers=` URL value is sanitized
+  against that allowlist (case-insensitive, canonical values only), and a
+  missing or unknown value falls back to the full configured list.
 
 ## Stack
 
@@ -54,6 +59,7 @@ degrade into a "credentials are not configured" notice.
 | `EBAY_CLIENT_SECRET`  | yes      | —           | eBay application secret (server-side only)                     |
 | `EBAY_MARKETPLACE_ID` | no       | `EBAY_US`   | Browse API marketplace, sent as `X-EBAY-C-MARKETPLACE-ID`      |
 | `EBAY_ENV`            | no       | `production`| `production` → `https://api.ebay.com`, `sandbox` → `https://api.sandbox.ebay.com` |
+| `EBAY_SELLERS`        | no       | *(empty)*   | Comma-separated seller usernames; when set, searches are scoped to those stores via `filter=sellers:{a\|b\|c}` |
 
 `.env` is gitignored. Non-`PUBLIC_` names are deliberate: `PUBLIC_` variables
 are inlined into client JS, these must never be.
@@ -80,11 +86,11 @@ tests/ebay.test.ts            vitest suite for src/lib/ebay.ts
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (20 unit tests for the eBay lib) |
+| `npm run test`    | `vitest run` (32 unit tests for the eBay lib + seller allowlist) |
 
 ## Verification performed
 
-- `npx vitest run` → 20 passed (20).
+- `npx vitest run` → 32 passed (32).
 - `npm run build` → completes with the Node adapter; `/` prerendered,
   `/search` + `/item/[id]` left on-demand.
 - Dev smoke without credentials → `/` and `/search?q=drone` both return HTTP
