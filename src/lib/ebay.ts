@@ -14,6 +14,8 @@
  *   mapped into strict view models with defensive fallbacks.
  */
 
+import { extractSizeFromTitle, mapItemSize, type SizeView } from './size';
+
 const OAUTH_SCOPE = 'https://api.ebay.com/oauth/api_scope';
 const TOKEN_PATH = '/identity/v1/oauth2/token';
 const SEARCH_PATH = '/buy/browse/v1/item_summary/search';
@@ -89,6 +91,12 @@ export interface SearchItemView {
   sellerName: string | null;
   shipping: PriceView | null;
   quantity: number | null;
+  /**
+   * Shoe size for display: derived from the listing title on search
+   * summaries (no size aspect exists there) and from the documented size
+   * aspects on the item detail payload. Absent when nothing is found.
+   */
+  size?: SizeView;
 }
 
 export interface SearchResult {
@@ -414,9 +422,10 @@ export function mapSummary(summary: unknown): SearchItemView | null {
   if (!rec) return null;
   const id = asString(rec.itemId);
   if (!id) return null;
+  const title = asString(rec.title) ?? 'Untitled listing';
   return {
     id,
-    title: asString(rec.title) ?? 'Untitled listing',
+    title,
     price: asPrice(rec.price),
     imageUrl: asString(asRecord(rec.image)?.imageUrl),
     itemWebUrl: asString(rec.itemWebUrl),
@@ -425,6 +434,7 @@ export function mapSummary(summary: unknown): SearchItemView | null {
     sellerName: asString(asRecord(rec.seller)?.username),
     shipping: asShipping(rec.shippingOptions),
     quantity: asQuantity(rec.estimatedAvailableQuantity),
+    size: extractSizeFromTitle(title),
   };
 }
 
@@ -508,6 +518,10 @@ export async function getItem(id: string, options: EbayOptions = {}): Promise<It
   return {
     ...mapped,
     descriptionText: description ? stripHtml(description) : null,
+    // Detail pages prefer the documented size aspects (primary `size` field
+    // + localizedAspects); the title-derived size — the same conservative
+    // extractor the grid uses — is the last resort when aspects are absent.
+    size: mapItemSize(rec) ?? extractSizeFromTitle(mapped.title),
   };
 }
 
