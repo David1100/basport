@@ -28,18 +28,18 @@ const sellerStores = allowedSellers().map((seller) => ({
 }));
 ---
 
-<Layout title="The Daily Lot — el clasificado de las zapatillas">
+<Layout title="Tienda deportiva · Basport">
   <section class="container hero">
-    <p class="kicker hero-kicker rise" style="--i:0">Vol. 1 · Clasificados, pero en vivo</p>
+    <p class="kicker hero-kicker rise" style="--i:0">Temporada en curso · Publicaciones en vivo</p>
     <h1 class="hero-title rise" style="--i:1">
-      El clasificado de las zapatillas,<br />
-      <em>impreso al momento, cada visita.</em>
+      El juego de las zapatillas,<br />
+      <em>en vivo y a tu talla.</em>
     </h1>
     <div class="hero-search rise" style="--i:2">
       <SearchBar q="" size="hero" />
     </div>
     <p class="hero-presets rise" style="--i:3">
-      <span class="hero-presets-label">Empieza por un aviso:</span>
+      <span class="hero-presets-label">Empieza por una búsqueda:</span>
       {presetLinks.map((preset, i) => (
         <>
           <a href={preset.href}>{preset.label}</a>
@@ -71,24 +71,24 @@ const sellerStores = allowedSellers().map((seller) => ({
       <p class="home-column-index">01</p>
       <h2 class="section-title">Busca el catálogo</h2>
       <p class="home-column-copy">
-        Cada búsqueda corre contra la API de eBay en nuestro servidor. Tus claves se quedan en la
-        sala de impresión — el navegador jamás las ve.
+        Cada búsqueda corre contra la API de eBay en nuestro servidor. Tus claves se quedan en el
+        vestuario — el navegador jamás las ve.
       </p>
     </div>
     <div class="home-column">
       <p class="home-column-index">02</p>
-      <h2 class="section-title">Lee el aviso</h2>
+      <h2 class="section-title">Lee la ficha</h2>
       <p class="home-column-copy">
-        Cada anuncio abre en su propia página: la foto grande, el precio en cifras tabulares, la
+        Cada producto abre en su propia página: la foto grande, el precio en cifras tabulares, la
         talla, la condición, el vendedor y la letra chica en texto legible.
       </p>
     </div>
     <div class="home-column">
       <p class="home-column-index">03</p>
-      <h2 class="section-title">Todo dentro del sitio</h2>
+      <h2 class="section-title">Pide por WhatsApp</h2>
       <p class="home-column-copy">
-        Sin enlaces externos ni redirecciones: tallas, precios y detalles se consultan aquí mismo,
-        de la portada a la última página.
+        Sin enlaces a eBay: tallas, precios y detalles se consultan aquí mismo. Cuando va el
+        pedido, se arma por WhatsApp con la talla y el color ya anotados.
       </p>
     </div>
   </section>
@@ -98,18 +98,19 @@ const sellerStores = allowedSellers().map((seller) => ({
   .hero {
     text-align: center;
     padding-top: var(--space-5);
+    padding-bottom: var(--space-4);
+    /* Light-blue brand wash fading into the white page — no grain. */
+    background: linear-gradient(180deg, var(--accent-wash) 0%, rgba(255, 255, 255, 0) 78%);
   }
 
   .hero-title {
     margin-top: 0.8rem;
     font-size: var(--text-3xl);
-    font-weight: 900;
   }
 
   .hero-title em {
-    font-style: italic;
-    font-weight: 600;
-    color: var(--accent);
+    font-style: normal;
+    color: var(--accent-deep);
   }
 
   .hero-search {
@@ -208,7 +209,7 @@ const sellerStores = allowedSellers().map((seller) => ({
 
   @media (hover: hover) and (pointer: fine) {
     .hero-presets a:hover {
-      color: var(--accent);
+      color: var(--accent-deep);
       text-decoration-color: var(--accent);
     }
 

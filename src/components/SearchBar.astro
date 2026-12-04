@@ -54,7 +54,7 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
   }
 
   .searchbar-row:focus-within {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-deep);
     outline-offset: 2px;
   }
 
@@ -78,8 +78,8 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 
   .searchbar input::placeholder {
     color: var(--ink-faint);
-    font-family: var(--font-display);
-    font-style: italic;
+    font-family: var(--font-mono);
+    font-style: normal;
   }
 
   .searchbar button {
@@ -106,7 +106,7 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 
   @media (hover: hover) and (pointer: fine) {
     .searchbar button:hover {
-      background: var(--accent);
+      background: var(--accent-deep);
     }
   }
 </style>

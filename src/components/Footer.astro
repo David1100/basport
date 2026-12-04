@@ -1,28 +1,32 @@
 ---
-// Colophon: the fine print of the broadsheet. Text-only by hard rule — no
-// link here may navigate the customer to eBay or any external page.
+// Colophon: the fine print, printed black like the logo's wordmark. Text-only
+// by hard rule — no link here may navigate the customer to eBay or any
+// external page.
 const year = new Date().getFullYear();
 ---
 
 <footer class="colophon">
   <div class="colophon-inner">
-    <p class="colophon-brand">The Daily Lot<span class="brand-dot">.</span></p>
+    <p class="colophon-brand">Basport<span class="brand-dot">.</span></p>
     <p class="colophon-line">
-      Impreso en cada visita: anuncios tomados en vivo del Browse API de eBay, precios en la
-      moneda del vendedor, todo dentro de este sitio.
+      Publicaciones en vivo del marketplace de eBay: precios, tallas y colores,
+      todo dentro de este sitio.
     </p>
     <p class="colophon-line">
       Los productos mostrados provienen del marketplace de eBay. Sitio no afiliado a eBay.
     </p>
-    <p class="colophon-line colophon-fine">© {year} The Daily Lot · Impreso en papel cálido, hecho con Astro.</p>
+    <p class="colophon-line colophon-fine">© {year} Basport — Buenos Aires Sport · Hecho con Astro.</p>
   </div>
 </footer>
 
 <style>
   .colophon {
     margin-top: var(--space-6);
-    border-top: 2px solid var(--ink);
-    background: var(--wash);
+    border-top: 4px solid var(--accent);
+    /* Black ground matching the logo's white-on-black wordmark; the footer
+       tints below are dark-surface-only literals, keyed to the ink token. */
+    background: var(--ink);
+    color: var(--paper);
     /* Pad away from the home indicator / gesture bar. */
     padding-block: 1.9rem calc(1.9rem + env(safe-area-inset-bottom, 0px));
   }
@@ -36,7 +40,6 @@ const year = new Date().getFullYear();
   .colophon-brand {
     margin-bottom: 0.55rem;
     font-family: var(--font-display);
-    font-weight: 900;
     font-size: var(--text-lg);
   }
 
@@ -44,7 +47,7 @@ const year = new Date().getFullYear();
     margin-bottom: 0.4rem;
     max-width: 44rem;
     font-size: var(--text-sm);
-    color: var(--ink-soft);
+    color: #b9c6d2;
   }
 
   .colophon-fine {
@@ -52,7 +55,7 @@ const year = new Date().getFullYear();
     font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: var(--ink-faint);
+    color: #8fa0b0;
   }
 
   .brand-dot {

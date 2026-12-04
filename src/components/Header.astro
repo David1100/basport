@@ -1,6 +1,8 @@
 ---
-// Broadsheet masthead: date line, centered title, hairline nav. Static copy —
-// no server data is required to render it.
+// Store masthead: date line, centered logo, hairline nav. Static copy —
+// no server data is required to render it. The logo is the brand itself
+// (blue swoosh, black/white wordmark on opaque white), so the header stays
+// white and the image blends into it.
 const isHome = Astro.url.pathname === '/';
 const isSearch = Astro.url.pathname.startsWith('/search');
 ---
@@ -11,7 +13,14 @@ const isSearch = Astro.url.pathname.startsWith('/search');
     <p class="masthead-kicker masthead-kicker--right">Precios y tallas, sin salir de este sitio</p>
   </div>
   <div class="masthead-brand-row">
-    <a class="masthead-brand" href="/">The Daily Lot<span class="brand-dot">.</span></a>
+    <a class="masthead-brand" href="/">
+      <img
+        src="/logo_principal.webp"
+        alt="Basport — Buenos Aires Sport"
+        width="50"
+        height="50"
+      />
+    </a>
   </div>
   <nav class="masthead-nav" aria-label="Principal">
     <a href="/" aria-current={isHome ? 'page' : undefined}>Portada</a>
@@ -61,18 +70,13 @@ const isSearch = Astro.url.pathname.startsWith('/search');
 
   .masthead-brand {
     display: inline-block;
-    font-family: var(--font-display);
-    font-weight: 900;
-    font-size: var(--text-3xl);
-    letter-spacing: -0.02em;
-    line-height: var(--leading-tight);
-    color: var(--ink);
-    text-decoration: none;
-    transition: color 120ms;
+    line-height: 0;
   }
 
-  .brand-dot {
-    color: var(--accent);
+  .masthead-brand img {
+    display: block;
+    height: 50px;
+    width: auto;
   }
 
   .masthead-nav {
@@ -100,12 +104,12 @@ const isSearch = Astro.url.pathname.startsWith('/search');
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .masthead-brand:hover {
-      color: var(--accent-deep);
+    .masthead-brand img {
+      opacity: 0.85;
     }
 
     .masthead-nav a:hover {
-      color: var(--accent);
+      color: var(--accent-deep);
       text-decoration: underline;
       text-decoration-thickness: 2px;
       text-underline-offset: 4px;

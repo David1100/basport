@@ -48,9 +48,9 @@ const sellerParam =
 const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}`;
 ---
 
-<Layout title={q ? `“${q}” — resultados · The Daily Lot` : 'Búsqueda · The Daily Lot'}>
+<Layout title={q ? `“${q}” — resultados · Basport` : 'Búsqueda · Basport'}>
   <section class="container page-head rise" style="--i:0">
-    <p class="kicker">Clasificados / Búsqueda</p>
+    <p class="kicker">Catálogo / Búsqueda</p>
     {
       sellerAllowlist.length > 0 && (
         <p class="kicker seller-kicker">
@@ -59,7 +59,7 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
         </p>
       )
     }
-    <h1 class="page-title">{q ? `“${q}”` : 'Busca en el clasificado'}</h1>
+    <h1 class="page-title">{q ? `“${q}”` : 'Busca en el catálogo'}</h1>
     <div class="page-head-search">
       <SearchBar q={q} size="compact" id="search-page-input" />
     </div>
@@ -136,7 +136,6 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   .page-title {
     margin: 0.4rem 0 var(--space-3);
     font-size: var(--text-2xl);
-    font-weight: 900;
   }
 
   .page-head-search :global(.searchbar) {

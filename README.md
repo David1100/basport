@@ -1,9 +1,10 @@
-# The Daily Lot — eBay Marketplace Storefront
+# Basport — eBay Marketplace Storefront
 
-A virtual storefront that prints live listings from the eBay Browse API as a
-"classifieds broadsheet": warm paper, ink text, one vermilion accent, serif
-display type and tabular numerals for every price. Built with Astro 5 as a
-real multi-page site that *navigates* like an SPA.
+**Basport** ("Buenos Aires Sport") is a virtual storefront over the eBay
+Browse API: white surfaces, near-black ink, the brand blues (#2A9CD9 for
+decorative accents, #194DA7 for fills that must pass AA with white text),
+Archivo Black display type and tabular numerals for every price. Built with
+Astro 5 as a real multi-page site that *navigates* like an SPA.
 
 ## How it works
 
@@ -59,8 +60,8 @@ real multi-page site that *navigates* like an SPA.
 | ------------ | ------------------------------------------------------------ |
 | Framework    [Astro ^5](https://astro.build) + TypeScript strict (`astro/tsconfigs/strict`) |
 | Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` only on `/search` and `/item/[id]` |
-| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts` |
-| Fonts        Google Fonts: Fraunces (display), Archivo (body), IBM Plex Mono (prices/labels) |
+| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts`, `src/lib/whatsapp.ts` |
+| Fonts        Google Fonts: Archivo Black (display), Archivo (body), IBM Plex Mono (prices/labels) |
 | Client JS    None beyond Astro's ClientRouter runtime                      |
 
 ## Quick start
@@ -99,7 +100,7 @@ src/
   layouts/Layout.astro        meta + fonts + <ClientRouter /> + Header/Footer
   components/                 Header, SearchBar, ProductCard, ProductGrid,
                               Pagination, StatusMessage, Footer, VariationOptions
-  pages/index.astro           static: hero + search + preset classifieds
+  pages/index.astro           static: hero + search + preset searches
   pages/search.astro          on-demand: results + pagination (prerender=false)
   pages/item/[id].astro       on-demand: listing detail + variation matrix
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping

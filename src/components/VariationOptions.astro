@@ -1,9 +1,9 @@
 ---
 // Variation matrix for a listing group: every size and color the seller
 // defined across the item group, as display-only chips. No links, no
-// handlers, no client JS — the broadsheet prints the option sheet, it does
+// handlers, no client JS — the page prints the option sheet, it does
 // not navigate anywhere. Out-of-stock options are dimmed and struck
-// through; the current variation's options carry the vermilion accent.
+// through; the current variation's options carry the deep accent.
 // eBay aspect values are seller data and stay untouched; the only copy
 // here is neutral es-CO.
 import { sizeLabel } from '../lib/size';
@@ -108,7 +108,7 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
   }
 
   /* Same spec-line language as the size chip beside the price: mono,
-     tabular numerals, ink outline on the paper wash. Chips are content,
+     tabular numerals, ink outline on the light wash. Chips are content,
      so they stay selectable. */
   .chip {
     display: inline-flex;
@@ -132,7 +132,7 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
     text-decoration-thickness: 1px;
   }
 
-  /* The variation the visitor is reading: vermilion accent state, declared
+  /* The variation the visitor is reading: deep-accent state, declared
      after the sold-out style so a current-but-sold-out option keeps its
      accent and its strike. */
   .chip--current {

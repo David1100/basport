@@ -1,27 +1,30 @@
 /* ==========================================================================
-   The Daily Lot — design system
-   Aesthetic direction: "classifieds broadsheet". Warm light paper, ink-dark
-   text, hairline rules like newsprint columns, and ONE saturated vermilion
-   accent. Type: Fraunces (characterful display serif) paired with Archivo
-   (clean grotesque); IBM Plex Mono with tabular numerals carries every price
+   Basport — design system
+   Aesthetic direction: "sport club clean". White surfaces (the Basport logo
+   sits on white), near-black ink, cool light-gray hairlines, and the brand
+   blues: #2a9cd9 (decorative — borders, washes, hovers) and #194da7 (fills
+   that must pass AA with white text — CTAs, selected chips, focus rings).
+   Light blue is never used for text on light surfaces (fails contrast).
+   Type: Archivo Black (display, sport energy) paired with Archivo (clean
+   grotesque body); IBM Plex Mono with tabular numerals carries every price
    and label.
    ========================================================================== */
 
 :root {
   /* Color */
-  --paper: #f6f1e6;
-  --paper-raised: #fdfaf1;
-  --wash: #ece4d2;
-  --ink: #221c13;
-  --ink-soft: #5a5240;
-  --ink-faint: #8d8168;
-  --rule: #d8cfb8;
-  --accent: #c73e1d;
-  --accent-deep: #a23215;
-  --accent-wash: #f5e0d3;
+  --paper: #ffffff;
+  --paper-raised: #f5f7fa;
+  --wash: #eef2f7;
+  --ink: #0b0f14;
+  --ink-soft: #454f59;
+  --ink-faint: #64707d;
+  --rule: #d8e0ea;
+  --accent: #2a9cd9;
+  --accent-deep: #194da7;
+  --accent-wash: #e2f1fb;
 
   /* Type */
-  --font-display: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+  --font-display: 'Archivo Black', 'Archivo', 'Helvetica Neue', Helvetica, sans-serif;
   --font-body: 'Archivo', 'Helvetica Neue', Helvetica, sans-serif;
   --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
 
@@ -38,6 +41,7 @@
   --leading-body: 1.65;
 
   /* Space & shape */
+  --space-2: 0.6rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
   --space-5: 2.5rem;
@@ -45,7 +49,7 @@
   --container: 72rem;
   --gutter: clamp(1rem, 0.5rem + 2.5vw, 2.5rem);
   --radius: 2px;
-  --shadow-card: 0 1px 0 rgba(34, 28, 19, 0.05), 0 12px 24px -20px rgba(34, 28, 19, 0.55);
+  --shadow-card: 0 1px 0 rgba(11, 15, 20, 0.05), 0 12px 24px -20px rgba(11, 15, 20, 0.55);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -76,25 +80,16 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Subtle paper grain, printed over everything without stealing events. */
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  pointer-events: none;
-  mix-blend-mode: multiply;
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
-}
-
 h1,
 h2,
 h3,
 h4 {
   font-family: var(--font-display);
+  /* Archivo Black ships one ultra-bold face: 400 is its natural weight,
+     anything higher only synthesizes blur. */
+  font-weight: 400;
   line-height: var(--leading-tight);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   margin: 0;
   text-wrap: balance;
 }
@@ -128,7 +123,7 @@ select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-deep);
   outline-offset: 2px;
 }
 
@@ -156,7 +151,6 @@ select {
 
 .section-title {
   font-size: var(--text-xl);
-  font-weight: 700;
 }
 
 .btn {
@@ -198,8 +192,8 @@ select {
 
 @media (hover: hover) and (pointer: fine) {
   .btn--primary:hover {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-deep);
+    border-color: var(--accent-deep);
   }
 
   .btn--ghost:hover {

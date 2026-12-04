@@ -1,9 +1,9 @@
 {
-  "name": "the-daily-lot",
+  "name": "basport",
   "type": "module",
   "version": "0.1.0",
   "private": true,
-  "description": "A classifieds-broadsheet storefront over the eBay Browse API, built with Astro 5.",
+  "description": "Basport — Buenos Aires Sport: a sport storefront over the eBay Browse API, built with Astro 5.",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",

@@ -116,7 +116,7 @@ const facts = item
   : [];
 ---
 
-<Layout title={item ? `${item.title} · The Daily Lot` : 'Aviso · The Daily Lot'}>
+<Layout title={item ? `${item.title} · Basport` : 'Aviso · Basport'}>
   <section class="container">
     {
       failure && (
@@ -139,7 +139,7 @@ const facts = item
     {
       item && (
         <article class="item rise" style="--i:0">
-          <p class="kicker">Clasificados / Aviso</p>
+          <p class="kicker">Catálogo / Producto</p>
           <div class="item-layout">
             <figure class="item-photo">
               {
@@ -261,7 +261,6 @@ const facts = item
 
   .item-title {
     font-size: var(--text-2xl);
-    font-weight: 900;
   }
 
   .item-price-row {
@@ -277,11 +276,12 @@ const facts = item
     font-variant-numeric: tabular-nums;
     font-size: var(--text-2xl);
     font-weight: 600;
-    color: var(--accent);
+    /* Deep blue, not the light accent: light blue text on white fails AA. */
+    color: var(--accent-deep);
   }
 
   /* Size chip beside the price: mono, tabular numerals, ink outline on the
-     paper wash — vermilion stays reserved for the price itself. */
+     light wash — the deep accent stays reserved for the price itself. */
   .item-size-chip {
     display: inline-flex;
     align-items: center;
@@ -369,7 +369,7 @@ const facts = item
 
   @media (hover: hover) and (pointer: fine) {
     .item-back a:hover {
-      color: var(--accent);
+      color: var(--accent-deep);
     }
   }
 </style>

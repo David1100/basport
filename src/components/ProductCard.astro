@@ -144,7 +144,8 @@ const meta = [
     font-weight: 600;
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
-    color: var(--accent);
+    /* Deep blue, not the light accent: light blue text on white fails AA. */
+    color: var(--accent-deep);
   }
 
   .product-card-shipping {
@@ -154,9 +155,9 @@ const meta = [
     color: var(--ink-soft);
   }
 
-  /* Size chip: mono, tabular numerals, ink outline on the paper wash — the
-     broadsheet way of printing a spec line. Stays clear of the vermilion
-     accent, which is reserved for prices and CTAs. */
+  /* Size chip: mono, tabular numerals, ink outline on the light wash — the
+     spec-line style. Stays clear of the deep accent, which is reserved for
+     prices and CTAs. */
   .product-card-size {
     align-self: flex-start;
     display: inline-flex;
@@ -190,7 +191,7 @@ const meta = [
 
     .product-card-title a:hover {
       text-decoration: underline;
-      text-decoration-color: var(--accent);
+      text-decoration-color: var(--accent-deep);
       text-decoration-thickness: 2px;
       text-underline-offset: 3px;
     }
