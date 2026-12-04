@@ -2,7 +2,7 @@
 // Announcement bar + masthead, sport-retail style. The bar is a plain
 // div (no links) carrying the store's shipping/payment promise; the
 // header is a single white row: logo left, uppercase Archivo nav, the
-// right-side signal and the social glyphs at the far right. Static copy —
+// social glyphs at the far right. Static copy —
 // no server data is required to render it. The logo is the brand itself
 // (blue swoosh, black/white wordmark on opaque white), so the header
 // stays white and the image blends into it.
@@ -31,7 +31,6 @@ const isSearch = Astro.url.pathname.startsWith('/search');
       <a href="/search" aria-current={isSearch ? 'page' : undefined}>Búsqueda</a>
     </nav>
     <div class="masthead-right">
-      <p class="masthead-signal">Precios y tallas, sin salir de este sitio</p>
       <ul class="masthead-social" aria-label="Redes sociales">
         <li>
           <a
@@ -142,18 +141,12 @@ const isSearch = Astro.url.pathname.startsWith('/search');
     color: var(--ink);
   }
 
-  /* Right-hand cluster: the signal line and the social glyphs. It keeps
-     the auto margin so both stay glued to the far right edge. */
+  /* Right-hand cluster: the social glyphs, glued to the far right edge. */
   .masthead-right {
     margin-left: auto;
     display: flex;
     align-items: center;
     gap: clamp(0.75rem, 2vw, 1.5rem);
-  }
-
-  .masthead-signal {
-    font-size: var(--text-sm);
-    color: var(--ink-faint);
   }
 
   .masthead-social {
@@ -181,12 +174,6 @@ const isSearch = Astro.url.pathname.startsWith('/search');
     width: 26px;
     height: 26px;
     display: block;
-  }
-
-  @media (max-width: 640px) {
-    .masthead-signal {
-      display: none;
-    }
   }
 
   @media (max-width: 420px) {
