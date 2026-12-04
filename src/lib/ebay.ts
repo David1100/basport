@@ -65,6 +65,12 @@ export interface SearchOptions extends EbayOptions {
   q: string;
   limit?: number;
   offset?: number;
+  /**
+   * Seller usernames to scope the search to, passed through verbatim by the
+   * caller. Pages must only ever pass canonical allowlist values (see
+   * src/lib/sellers.ts). Empty/absent → no seller filter at all.
+   */
+  sellers?: string[];
 }
 
 export interface PriceView {
@@ -154,6 +160,21 @@ export function resolveConfig(options: EbayOptions = {}): EbayEnvConfig {
   return { clientId, clientSecret, marketplaceId, apiEnv };
 }
 
+/**
+ * Parse EBAY_SELLERS (comma-separated seller usernames) into the store
+ * allowlist: trimmed, empty entries dropped, given order preserved.
+ * Absent or empty → [] meaning "no restriction": search the whole
+ * marketplace exactly as before this option existed.
+ */
+export function allowedSellers(): string[] {
+  const raw = envValue('EBAY_SELLERS');
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+}
+
 /* ------------------------------------------------------------------ */
 /* Low-level request/response builders (exposed for tests)             */
 /* ------------------------------------------------------------------ */
@@ -212,11 +233,18 @@ function clampInt(
 
 export function buildSearchUrl(
   config: EbayEnvConfig,
-  query: { q: string; limit?: number; offset?: number },
+  query: { q: string; limit?: number; offset?: number; sellers?: string[] },
 ): string {
   const limit = clampInt(query.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(query.offset, 0, SEARCH_OFFSET_MAX, 0);
-  return `${apiBaseFor(config.apiEnv)}${SEARCH_PATH}?q=${encodeURIComponent(query.q)}&limit=${limit}&offset=${offset}`;
+  let url = `${apiBaseFor(config.apiEnv)}${SEARCH_PATH}?q=${encodeURIComponent(query.q)}&limit=${limit}&offset=${offset}`;
+  // Documented Browse API seller filter, kept raw on purpose: eBay's examples
+  // show `filter=sellers:{a|b}` with braces/pipe unescaped in the query
+  // component, and the WHATWG URL query percent-encode set leaves them alone.
+  // Callers only ever pass canonical allowlist usernames here.
+  const sellers = (query.sellers ?? []).filter((name) => name.trim().length > 0);
+  if (sellers.length > 0) url += `&filter=sellers:{${sellers.join('|')}}`;
+  return url;
 }
 
 /* ------------------------------------------------------------------ */
@@ -420,7 +448,7 @@ export async function getSearchPage(options: SearchOptions): Promise<SearchResul
 
   const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
-  const url = buildSearchUrl(config, { q, limit, offset });
+  const url = buildSearchUrl(config, { q, limit, offset, sellers: options.sellers });
 
   let payload: unknown;
   try {

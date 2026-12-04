@@ -12,6 +12,7 @@ import {
   type EbayEnvConfig,
   type FetchFn,
 } from '../src/lib/ebay';
+import { parseSellerSelection } from '../src/lib/sellers';
 
 const CONFIG: EbayEnvConfig = {
   clientId: 'test-client',
@@ -96,6 +97,33 @@ describe('buildSearchUrl', () => {
     const url = buildSearchUrl(CONFIG, { q: 'x', limit: 1000, offset: -5 });
     expect(url).toContain('limit=200');
     expect(url).toContain('offset=0');
+  });
+});
+
+describe('buildSearchUrl seller filter', () => {
+  it('appends no filter parameter when the seller list is empty', () => {
+    const url = buildSearchUrl(CONFIG, { q: 'sneakers', sellers: [] });
+    expect(url).toBe(
+      'https://api.ebay.com/buy/browse/v1/item_summary/search?q=sneakers&limit=24&offset=0',
+    );
+    expect(url).not.toContain('filter=');
+  });
+
+  it('appends the documented sellers filter with raw braces and pipes', () => {
+    expect(
+      buildSearchUrl(CONFIG, {
+        q: 'sneakers',
+        sellers: ['adidas', 'reebok', 'official_shoebacca'],
+      }),
+    ).toBe(
+      'https://api.ebay.com/buy/browse/v1/item_summary/search?q=sneakers&limit=24&offset=0&filter=sellers:{adidas|reebok|official_shoebacca}',
+    );
+  });
+
+  it('preserves the given seller order and drops empty entries', () => {
+    expect(
+      buildSearchUrl(CONFIG, { q: 'x', sellers: ['official_shoebacca', '', 'adidas'] }),
+    ).toContain('filter=sellers:{official_shoebacca|adidas}');
   });
 });
 
@@ -249,6 +277,52 @@ describe('getSearchPage', () => {
     const result = await getSearchPage({ q: '   ', fetchFn: fn });
     expect(result).toEqual({ total: 0, items: [] });
     expect(calls).toHaveLength(0);
+  });
+
+  it('passes the seller selection through as the documented filter parameter', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    await getSearchPage({
+      q: 'sneakers',
+      sellers: ['adidas', 'reebok', 'official_shoebacca'],
+      clientId: 'seller-filter-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('filter=sellers:{adidas|reebok|official_shoebacca}');
+  });
+
+  it('sends no seller filter when the selection is empty', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    await getSearchPage({
+      q: 'sneakers',
+      sellers: [],
+      clientId: 'seller-empty-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).not.toContain('filter=');
   });
 
   it('raises a typed config error before any request when credentials are missing', async () => {
@@ -423,5 +497,45 @@ describe('explainEbayError', () => {
     expect(explainEbayError(new EbayError('not_found', 'gone')).title).toBe('gone');
     const mystery = explainEbayError(new Error('boom'));
     expect(mystery.title).not.toBe('boom');
+  });
+});
+
+describe('parseSellerSelection', () => {
+  const ALLOWLIST = ['adidas', 'reebok', 'official_shoebacca'];
+
+  it('matches usernames case-insensitively and maps back to canonical values', () => {
+    expect(parseSellerSelection('ADIDAS', ALLOWLIST)).toEqual(['adidas']);
+    expect(parseSellerSelection('Official_Shoebacca', ALLOWLIST)).toEqual(['official_shoebacca']);
+  });
+
+  it('keeps valid selections in input order, dropping unknown and empty entries', () => {
+    expect(
+      parseSellerSelection('reebok, ADIDAS, nosuchstore, , official_shoebacca', ALLOWLIST),
+    ).toEqual(['reebok', 'adidas', 'official_shoebacca']);
+  });
+
+  it('dedupes repeated selections case-insensitively', () => {
+    expect(parseSellerSelection('adidas, ADIDAS, adidas', ALLOWLIST)).toEqual(['adidas']);
+  });
+
+  it('falls back to the full allowlist when the input is missing or blank', () => {
+    expect(parseSellerSelection(null, ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection(undefined, ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection('', ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection('   ', ALLOWLIST)).toEqual(ALLOWLIST);
+  });
+
+  it('falls back to the full allowlist when nothing in the input is valid (injection attempt)', () => {
+    expect(parseSellerSelection('notaseller', ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection('adidas">, <script', ALLOWLIST)).toEqual(ALLOWLIST);
+  });
+
+  it('keeps the valid subset when only some entries are known', () => {
+    expect(parseSellerSelection('adidas,notaseller', ALLOWLIST)).toEqual(['adidas']);
+  });
+
+  it('returns an empty selection for an empty allowlist (no restriction configured)', () => {
+    expect(parseSellerSelection('adidas', [])).toEqual([]);
+    expect(parseSellerSelection(null, [])).toEqual([]);
   });
 });
