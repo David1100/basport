@@ -1,3 +1,74 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   shadcn/ui theme — Tailwind v4 CSS variables mapped onto the Basport
+   palette. These feed the src/components/ui/* primitives (button, badge,
+   alert, pagination, input, separator), which are server-rendered React:
+   no client: hydration anywhere, so Tailwind only generates the utility
+   classes those components reference. The hand-rolled Basport tokens in
+   the :root block below stay authoritative; this block only re-expresses
+   them under the shadcn names. --radius is intentionally NOT redefined:
+   the existing 2px token stays the source of truth for the radius scale.
+   ========================================================================== */
+
+:root {
+  /* shadcn semantic colors, mapped to Basport:
+     background/foreground → white paper + ink; primary (CTA fills, AA with
+     white) → --accent-deep #194da7; accent (decorative blue) → #2a9cd9;
+     secondary/muted → the cool washes; border/input → --rule; ring →
+     decorative accent blue; destructive → a cool red that passes AA with
+     white text. */
+  --background: #ffffff;
+  --foreground: #0b0f14;
+  --card: #f5f7fa;
+  --card-foreground: #0b0f14;
+  --popover: #ffffff;
+  --popover-foreground: #0b0f14;
+  --primary: #194da7;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f7;
+  --secondary-foreground: #0b0f14;
+  --muted: #eef2f7;
+  --muted-foreground: #454f59;
+  --accent: #2a9cd9;
+  --accent-foreground: #0b0f14;
+  --destructive: #c92a2a;
+  --destructive-foreground: #ffffff;
+  --border: #d8e0ea;
+  --input: #d8e0ea;
+  --ring: #2a9cd9;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Radius scale derived from the existing 2px --radius token: shadcn
+     primitives use rounded-md/lg; with the sharp Basport geometry those
+     resolve to the same 2px, sm collapses to 0, xl gets +2px. */
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+}
+
 /* ==========================================================================
    Basport — design system
    Aesthetic direction: "sport club clean". White surfaces (the Basport logo
