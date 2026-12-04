@@ -1,0 +1,144 @@
+---
+// Variation matrix for a listing group: every size and color the seller
+// defined across the item group, as display-only chips. No links, no
+// handlers, no client JS — the broadsheet prints the option sheet, it does
+// not navigate anywhere. Out-of-stock options are dimmed and struck
+// through; the current variation's options carry the vermilion accent.
+// eBay aspect values are seller data and stay untouched; the only copy
+// here is neutral es-CO.
+import { sizeLabel } from '../lib/size';
+import type { VariationSummary } from '../lib/variations';
+
+interface Props {
+  sizes?: VariationSummary['sizes'];
+  colors?: VariationSummary['colors'];
+  /** Display label of the current variation's size, e.g. "US 10.5". */
+  currentSize?: string;
+  /** Raw seller color of the current variation. */
+  currentColor?: string;
+}
+
+const { sizes = [], colors = [], currentSize, currentColor } = Astro.props;
+
+const currentSizeNormalized = (currentSize ?? '').trim().toLowerCase();
+const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
+---
+
+{
+  sizes.length > 0 && (
+    <section class="variations" aria-label="Tallas disponibles">
+      <h2 class="variations-kicker">Tallas disponibles</h2>
+      <ul class="variation-chips">
+        {sizes.map((size) => {
+          const label = sizeLabel(size);
+          const current =
+            currentSizeNormalized !== '' &&
+            label.trim().toLowerCase() === currentSizeNormalized;
+          return (
+            <li>
+              <span
+                class:list={[
+                  'chip',
+                  { 'chip--current': current, 'chip--sold-out': !size.inStock },
+                ]}
+                title={!size.inStock ? 'Agotado' : undefined}
+              >
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )
+}
+
+{
+  colors.length > 0 && (
+    <section class="variations" aria-label="Colores disponibles">
+      <h2 class="variations-kicker">Colores disponibles</h2>
+      <ul class="variation-chips">
+        {colors.map((color) => {
+          const current =
+            currentColorNormalized !== '' &&
+            color.value.trim().toLowerCase() === currentColorNormalized;
+          return (
+            <li>
+              <span
+                class:list={[
+                  'chip',
+                  { 'chip--current': current, 'chip--sold-out': !color.inStock },
+                ]}
+                title={!color.inStock ? 'Agotado' : undefined}
+              >
+                {color.value}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )
+}
+
+<style>
+  .variations {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--rule);
+  }
+
+  /* Section heading printed as a mono kicker, like the classifieds labels. */
+  .variations-kicker {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--ink-soft);
+  }
+
+  .variation-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.55rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Same spec-line language as the size chip beside the price: mono,
+     tabular numerals, ink outline on the paper wash. Chips are content,
+     so they stay selectable. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 0.25rem 0.65rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: var(--wash);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+  }
+
+  .chip--sold-out {
+    color: var(--ink-faint);
+    background: transparent;
+    border-color: var(--rule);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+
+  /* The variation the visitor is reading: vermilion accent state, declared
+     after the sold-out style so a current-but-sold-out option keeps its
+     accent and its strike. */
+  .chip--current {
+    color: var(--accent-deep);
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+</style>

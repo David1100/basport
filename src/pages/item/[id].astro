@@ -7,6 +7,7 @@ export const prerender = false;
 // navigates the customer off-site (T9 hard rule: no eBay button).
 import Layout from '../../layouts/Layout.astro';
 import StatusMessage from '../../components/StatusMessage.astro';
+import VariationOptions from '../../components/VariationOptions.astro';
 import {
   explainEbayError,
   formatPrice,
@@ -15,6 +16,7 @@ import {
   type ItemDetailView,
 } from '../../lib/ebay';
 import { sizeLabel } from '../../lib/size';
+import { fetchVariations, type VariationSummary } from '../../lib/variations';
 
 const rawId = Astro.params.id ?? '';
 let id = rawId;
@@ -44,6 +46,18 @@ if (!id.trim()) {
   }
 }
 
+// Variation matrix (T10): one extra server-side call for the item's group.
+// ANY failure here degrades silently — the page must still render exactly
+// as the single-item view did before this existed.
+let variations: VariationSummary | null = null;
+if (item?.itemGroupId) {
+  try {
+    variations = await fetchVariations(item.itemGroupId);
+  } catch {
+    variations = null;
+  }
+}
+
 const price = item ? formatPrice(item.price) : null;
 const size = item?.size ?? null;
 const shippingCost = item?.shipping ? Number.parseFloat(item.shipping.value) : NaN;
@@ -54,6 +68,34 @@ const shippingText = !item
     : Number.isFinite(shippingCost) && shippingCost === 0
       ? 'Envío gratis'
       : (formatPrice(item.shipping) ?? 'No indicado');
+
+// The variation the visitor is reading, matched against the group's chips.
+const currentSizeLabel = size ? sizeLabel(size) : undefined;
+const currentColor = item?.aspects.find(
+  (aspect) => aspect.name.trim().toLowerCase() === 'color',
+)?.value;
+
+// Price range across the group's in-stock variations — only when the
+// options actually differ in price.
+const priceRangeText =
+  variations?.priceMin !== undefined &&
+  variations?.priceMax !== undefined &&
+  variations.priceMin !== variations.priceMax
+    ? `USD ${variations.priceMin} – ${variations.priceMax}`
+    : null;
+
+// Curated aspect names → es-CO fact labels. Values are seller data and stay
+// untranslated; an unmapped name renders as-is.
+const ASPECT_ES: Record<string, string> = {
+  'brand': 'Marca',
+  'color': 'Color',
+  'style': 'Estilo',
+  'material': 'Material',
+  'gender': 'Género',
+  'department': 'Departamento',
+  'size type': 'Tipo de talla',
+  'width': 'Ancho',
+};
 
 const facts = item
   ? [
@@ -66,6 +108,10 @@ const facts = item
         term: 'Disponible',
         entry: item.quantity === null ? 'No indicado' : String(item.quantity),
       },
+      ...item.aspects.map((aspect) => ({
+        term: ASPECT_ES[aspect.name.trim().toLowerCase()] ?? aspect.name,
+        entry: aspect.value,
+      })),
     ]
   : [];
 ---
@@ -111,6 +157,22 @@ const facts = item
                 <span class="item-price">{price ?? 'Precio a consultar'}</span>
                 {size && <span class="item-size-chip">Talla {sizeLabel(size)}</span>}
               </p>
+              {
+                variations &&
+                (variations.sizes.length > 0 || variations.colors.length > 0) && (
+                  <VariationOptions
+                    sizes={variations.sizes}
+                    colors={variations.colors}
+                    currentSize={currentSizeLabel}
+                    currentColor={currentColor}
+                  />
+                )
+              }
+              {priceRangeText && (
+                <p class="item-price-range">
+                  {priceRangeText} · Precios según talla y color
+                </p>
+              )}
               <dl class="item-facts">
                 {
                   facts.map((fact) => (
@@ -234,6 +296,14 @@ const facts = item
     background: var(--wash);
     border: 1px solid var(--ink);
     border-radius: var(--radius);
+  }
+
+  .item-price-range {
+    margin-top: 0.6rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
   }
 
   /* eBay/provider error strings stay verbatim in English; the Spanish copy

@@ -31,6 +31,18 @@ real multi-page site that *navigates* like an SPA.
   `size` field and `localizedAspects` (US > EU > UK > generic priority), with
   the title extractor as last resort. English condition strings ("New",
   "Pre-Owned", …) are mapped to Spanish for display.
+- **The full variation matrix on detail pages.** Shoe listings are usually one
+  listing with many sizes/colors. When an item belongs to a variation group,
+  the detail page makes one extra server-side call to
+  `get_items_by_item_group` (`src/lib/variations.ts` — same cached OAuth
+  token and scope, no extra credentials) and prints every size and color the
+  seller defined as display-only chips: available, dimmed + struck through
+  when sold out, and the current variation highlighted. A
+  "Precios según talla y color" range line appears when the options differ in
+  price, and curated characteristics (Brand, Color, Style, Material, Gender,
+  Department, Size Type, Width) join the facts list with Spanish labels —
+  aspect values stay exactly as sellers wrote them. If the group call fails
+  for any reason, the page silently falls back to the plain single-item view.
 - **Nothing navigates off-site.** Photo, title and product links stay on the
   local `/item/…` pages; there are no outbound eBay links and no
   `target="_blank"` anywhere — the footer's non-affiliation disclaimer is
@@ -47,7 +59,7 @@ real multi-page site that *navigates* like an SPA.
 | ------------ | ------------------------------------------------------------ |
 | Framework    [Astro ^5](https://astro.build) + TypeScript strict (`astro/tsconfigs/strict`) |
 | Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` only on `/search` and `/item/[id]` |
-| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts` and `src/lib/size.ts` |
+| Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts` |
 | Fonts        Google Fonts: Fraunces (display), Archivo (body), IBM Plex Mono (prices/labels) |
 | Client JS    None beyond Astro's ClientRouter runtime                      |
 
@@ -86,15 +98,17 @@ are inlined into client JS, these must never be.
 src/
   layouts/Layout.astro        meta + fonts + <ClientRouter /> + Header/Footer
   components/                 Header, SearchBar, ProductCard, ProductGrid,
-                              Pagination, StatusMessage, Footer
+                              Pagination, StatusMessage, Footer, VariationOptions
   pages/index.astro           static: hero + search + preset classifieds
   pages/search.astro          on-demand: results + pagination (prerender=false)
-  pages/item/[id].astro       on-demand: listing detail (prerender=false)
+  pages/item/[id].astro       on-demand: listing detail + variation matrix
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping
   lib/size.ts                 shoe-size extraction (title regex + item aspects)
+  lib/variations.ts           item-group fetch + size/color/price aggregation
   styles/global.css           design tokens + base + motion
 tests/ebay.test.ts            vitest suite for src/lib/ebay.ts (+ sellers allowlist)
 tests/size.test.ts            vitest suite for the size extraction module
+tests/variations.test.ts      vitest suite for the variations module
 ```
 
 ## Scripts
@@ -104,16 +118,18 @@ tests/size.test.ts            vitest suite for the size extraction module
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (49 unit tests: eBay lib, seller allowlist, size extraction) |
+| `npm run test`    | `vitest run` (65 unit tests: eBay lib, seller allowlist, size extraction, variations) |
 
 ## Verification performed
 
-- `npx vitest run` → 49 passed (49).
+- `npx vitest run` → 65 passed (65).
 - `npm run build` → completes with the Node adapter; `/` prerendered,
   `/search` + `/item/[id]` left on-demand.
-- Dev smoke (live credentials) → `/`, `/search?q=sneakers` and an `/item/…`
-  page return HTTP 200 with the Spanish UI, size chips on the cards and zero
-  outbound `href="https://…"` navigation (fonts are link resources only).
+- Dev smoke (live credentials) → `/`, `/search?q=sneakers` and `/item/…`
+  pages return HTTP 200 with the Spanish UI, the variation matrix ("Tallas
+  disponibles" / "Colores disponibles" chips) on group listings, size chips
+  on the cards and zero outbound `href="https://…"` navigation (fonts are
+  link resources only).
 
 ## Compliance notes
 
