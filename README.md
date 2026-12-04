@@ -118,11 +118,11 @@ tests/variations.test.ts      vitest suite for the variations module
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (65 unit tests: eBay lib, seller allowlist, size extraction, variations) |
+| `npm run test`    | `vitest run` (67 unit tests: eBay lib, seller allowlist, size extraction, variations) |
 
 ## Verification performed
 
-- `npx vitest run` → 65 passed (65).
+- `npx vitest run` → 67 passed (67).
 - `npm run build` → completes with the Node adapter; `/` prerendered,
   `/search` + `/item/[id]` left on-demand.
 - Dev smoke (live credentials) → `/`, `/search?q=sneakers` and `/item/…`

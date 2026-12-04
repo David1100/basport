@@ -78,6 +78,32 @@ describe('itemGroupId extraction (via mapSummary)', () => {
     expect(view?.itemGroupId).toBeUndefined();
   });
 
+  it('extracts the group id from the nested primaryItemGroup payload (live detail shape)', () => {
+    const view = mapSummary({
+      itemId: 'v1|1|0',
+      title: 'Adidas sneaker',
+      primaryItemGroup: {
+        itemGroupId: '158370557168',
+        itemGroupType: 'SELLER_DEFINED_VARIATIONS',
+        itemGroupHref:
+          'https://api.ebay.com/buy/browse/v1/item/get_items_by_item_group?item_group_id=158370557168',
+      },
+    });
+    expect(view?.itemGroupId).toBe('158370557168');
+  });
+
+  it('falls back to the nested primaryItemGroup href when the nested field is absent', () => {
+    const view = mapSummary({
+      itemId: 'v1|1|0',
+      title: 'Adidas sneaker',
+      primaryItemGroup: {
+        itemGroupHref:
+          'https://api.ebay.com/buy/browse/v1/item/get_items_by_item_group?item_group_id=158370557168',
+      },
+    });
+    expect(view?.itemGroupId).toBe('158370557168');
+  });
+
   it('returns undefined when there is no group data or the field is not a string', () => {
     expect(mapSummary({ itemId: 'x', title: 't' })?.itemGroupId).toBeUndefined();
     expect(mapSummary({ itemId: 'x', title: 't', itemGroupId: 123 })?.itemGroupId).toBeUndefined();

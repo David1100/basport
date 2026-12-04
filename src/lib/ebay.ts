@@ -445,17 +445,21 @@ function asQuantity(value: unknown): number | null {
 const ITEM_GROUP_ID_PATTERN = /item_group_id=([^&]+)/;
 
 /**
- * Variation group id for an item payload: the literal `itemGroupId` field
- * when present, else the `item_group_id` query parameter inside
- * `itemGroupHref`. Anything else — an id appearing only as a URL path
- * segment, a non-string field — yields undefined.
+ * Variation group id for an item payload. The live detail payload nests the
+ * group under `primaryItemGroup` ({itemGroupId, itemGroupType,
+ * itemGroupHref, …}); some payloads carry the fields flat on the item
+ * itself. Preference: the literal `itemGroupId` field (nested first, flat
+ * fallback), else the `item_group_id` QUERY parameter inside `itemGroupHref`
+ * — an id appearing only as a URL path segment or a non-string field never
+ * counts.
  */
 export function extractItemGroupId(item: unknown): string | undefined {
   const rec = asRecord(item);
   if (!rec) return undefined;
-  const literal = asString(rec.itemGroupId);
+  const group = asRecord(rec.primaryItemGroup) ?? rec;
+  const literal = asString(group.itemGroupId);
   if (literal) return literal.trim();
-  const href = asString(rec.itemGroupHref);
+  const href = asString(group.itemGroupHref);
   if (!href) return undefined;
   return ITEM_GROUP_ID_PATTERN.exec(href)?.[1]?.trim() || undefined;
 }
