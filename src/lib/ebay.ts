@@ -97,6 +97,13 @@ export interface SearchItemView {
    * aspects on the item detail payload. Absent when nothing is found.
    */
   size?: SizeView;
+  /**
+   * Item-group id for variation listings: the literal `itemGroupId` field
+   * when the payload carries one, else the `item_group_id` query parameter
+   * inside `itemGroupHref` (never path-split). The detail page uses it to
+   * load the full size/color matrix of the group.
+   */
+  itemGroupId?: string;
 }
 
 export interface SearchResult {
@@ -104,9 +111,23 @@ export interface SearchResult {
   items: SearchItemView[];
 }
 
+export interface AspectView {
+  /** Aspect name exactly as eBay sent it (seller language, untranslated). */
+  name: string;
+  /** Aspect value as the seller listed it — seller data, never translated. */
+  value: string;
+}
+
 export interface ItemDetailView extends SearchItemView {
   /** Description with all HTML stripped — never render raw eBay HTML. */
   descriptionText: string | null;
+  /**
+   * Curated characteristics from the item's localizedAspects (Brand, Color,
+   * Style, Material, Gender, Department, Size Type, Width) for the facts
+   * list. Size aspects are excluded on purpose — the dedicated size
+   * mapping already covers them and would duplicate the Talla fact.
+   */
+  aspects: AspectView[];
 }
 
 export interface TokenRequest {
@@ -259,19 +280,19 @@ export function buildSearchUrl(
 /* Transport with typed failures                                       */
 /* ------------------------------------------------------------------ */
 
-interface Deps {
+export interface Deps {
   fetchFn: FetchFn;
   now: () => number;
 }
 
-function deps(options: EbayOptions): Deps {
+export function deps(options: EbayOptions): Deps {
   return {
     fetchFn: options.fetchFn ?? globalThis.fetch,
     now: options.nowFn ?? Date.now,
   };
 }
 
-async function fetchJson(
+export async function fetchJson(
   url: string,
   init: RequestInit,
   d: Deps,
@@ -366,7 +387,7 @@ function cacheKeyFor(config: EbayEnvConfig): string {
   return `${config.apiEnv}:${config.clientId}`;
 }
 
-async function getToken(config: EbayEnvConfig, d: Deps): Promise<string> {
+export async function getToken(config: EbayEnvConfig, d: Deps): Promise<string> {
   const cacheKey = cacheKeyFor(config);
   const now = d.now();
   const cached = tokenCache.get(cacheKey);
@@ -379,7 +400,7 @@ async function getToken(config: EbayEnvConfig, d: Deps): Promise<string> {
   return entry.token;
 }
 
-function invalidateToken(config: EbayEnvConfig): void {
+export function invalidateToken(config: EbayEnvConfig): void {
   tokenCache.delete(cacheKeyFor(config));
 }
 
@@ -387,13 +408,13 @@ function invalidateToken(config: EbayEnvConfig): void {
 /* Defensive response mapping                                          */
 /* ------------------------------------------------------------------ */
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function asString(value: unknown): string | null {
+export function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
@@ -416,6 +437,65 @@ function asQuantity(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+/**
+ * The item_group_id lives in the QUERY string of itemGroupHref (e.g.
+ * "…/get_items_by_item_group?item_group_id=158370557168"), never as a path
+ * segment — so only the query-parameter form is ever accepted here.
+ */
+const ITEM_GROUP_ID_PATTERN = /item_group_id=([^&]+)/;
+
+/**
+ * Variation group id for an item payload: the literal `itemGroupId` field
+ * when present, else the `item_group_id` query parameter inside
+ * `itemGroupHref`. Anything else — an id appearing only as a URL path
+ * segment, a non-string field — yields undefined.
+ */
+export function extractItemGroupId(item: unknown): string | undefined {
+  const rec = asRecord(item);
+  if (!rec) return undefined;
+  const literal = asString(rec.itemGroupId);
+  if (literal) return literal.trim();
+  const href = asString(rec.itemGroupHref);
+  if (!href) return undefined;
+  return ITEM_GROUP_ID_PATTERN.exec(href)?.[1]?.trim() || undefined;
+}
+
+/**
+ * Curated characteristics for the detail facts list: the display-worthy
+ * aspects (Brand, Color, Style, Material, Gender, Department, Size Type,
+ * Width), first occurrence of each, names and values left untouched — the
+ * page maps the names to Spanish and renders unmapped ones raw. Size
+ * aspects are excluded: the dedicated size mapping already covers them.
+ */
+const CURATED_ASPECT_NAMES: readonly string[] = [
+  'brand',
+  'color',
+  'style',
+  'material',
+  'gender',
+  'department',
+  'size type',
+  'width',
+];
+
+export function mapCuratedAspects(item: unknown): AspectView[] {
+  const rec = asRecord(item);
+  const raw = rec && Array.isArray(rec.localizedAspects) ? rec.localizedAspects : [];
+  const seen = new Set<string>();
+  const aspects: AspectView[] = [];
+  for (const entry of raw) {
+    const aspect = asRecord(entry);
+    if (!aspect) continue;
+    const name = typeof aspect.name === 'string' ? aspect.name.trim() : '';
+    const value = typeof aspect.value === 'string' ? aspect.value.trim() : '';
+    const key = name.toLowerCase();
+    if (!key || !value || seen.has(key) || !CURATED_ASPECT_NAMES.includes(key)) continue;
+    seen.add(key);
+    aspects.push({ name, value });
+  }
+  return aspects;
+}
+
 /** Map one eBay itemSummary onto the view model; null when it has no id. */
 export function mapSummary(summary: unknown): SearchItemView | null {
   const rec = asRecord(summary);
@@ -435,10 +515,11 @@ export function mapSummary(summary: unknown): SearchItemView | null {
     shipping: asShipping(rec.shippingOptions),
     quantity: asQuantity(rec.estimatedAvailableQuantity),
     size: extractSizeFromTitle(title),
+    itemGroupId: extractItemGroupId(rec),
   };
 }
 
-const searchHeaders = (config: EbayEnvConfig, token: string): HeadersInit => ({
+export const searchHeaders = (config: EbayEnvConfig, token: string): HeadersInit => ({
   Authorization: `Bearer ${token}`,
   'X-EBAY-C-MARKETPLACE-ID': config.marketplaceId,
 });
@@ -522,6 +603,8 @@ export async function getItem(id: string, options: EbayOptions = {}): Promise<It
     // + localizedAspects); the title-derived size — the same conservative
     // extractor the grid uses — is the last resort when aspects are absent.
     size: mapItemSize(rec) ?? extractSizeFromTitle(mapped.title),
+    // Curated display characteristics for the facts list; always an array.
+    aspects: mapCuratedAspects(rec),
   };
 }
 
