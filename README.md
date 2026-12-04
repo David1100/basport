@@ -21,10 +21,19 @@ multi-page site that *navigates* like an SPA.
   into the `.astro` templates — no `client:` hydration directive exists, so
   they ship as static, accessible markup with no React chunk in the client
   bundle.
-- **Credentials never reach the browser.** `/search` and `/item/[id]` are
+- **Credentials never reach the browser.** `/`, `/search` and `/item/[id]` are
   marked `export const prerender = false`, so their frontmatter runs on the
   Node server per request. `src/lib/ebay.ts` (the only place that talks to
-  eBay) is server-side only.
+  eBay) is server-side only. The build therefore prerenders **zero** routes —
+  every page is rendered on demand by the Node adapter.
+- **The home page IS the catalog.** `/` is not a marketing portada: it
+  renders a live first page of the default query (24 listings) on every
+  request, with the result-count line, the seller-scoped "Tiendas" chips and
+  a "Ver todo el catálogo" link into `/search?q=…` that keeps the seller
+  selection threaded. The default query comes from `EBAY_DEFAULT_QUERY`
+  (fallback `sneakers`); the value is read from the server environment at
+  request time, so a deployed Node server can change it without a rebuild.
+  Any eBay failure degrades into a notice, never a crash.
 - **Failures are notices, not crashes.** Every eBay failure (missing
   credentials, 401 invalid client, 429 rate limit, 404 listing, network)
   becomes a boxed `StatusMessage` on the page.
@@ -63,7 +72,15 @@ multi-page site that *navigates* like an SPA.
 - **Nothing else navigates off-site.** Photo, title and product links stay on
   the local `/item/…` pages; there are no outbound eBay links and no
   `target="_blank"` anywhere — the footer's non-affiliation disclaimer is
-  text-only. (Google Fonts `<link>`s are resources, not navigation.)
+  text-only. (Google Fonts `<link>`s are resources, not navigation.) The
+  masthead's Instagram and TikTok glyphs are deliberate placeholders with
+  `href="#"` — they are internal fragment links, not external navigation,
+  and carry `aria-label`s so screen readers announce them.
+- **The masthead carries the brand.** The logo image scales with the
+  viewport (`height: clamp(44px, 6vw, 68px)`, `width: auto` — never cropped
+  or stretched), the announcement bar and the masthead replace the old hero
+  statement, and the social glyphs are inline monochrome SVGs (26px inside
+  44px tap targets, `currentColor`, accent-blue on hover).
 - **Optional seller scope.** Set `EBAY_SELLERS=adidas,reebok,official_shoebacca`
   and every search is scoped to those eBay stores via the Browse API
   `filter=sellers:{a|b}` parameter; a `?sellers=` URL value is sanitized
@@ -75,7 +92,7 @@ multi-page site that *navigates* like an SPA.
 | Piece        | Choice                                                       |
 | ------------ | ------------------------------------------------------------ |
 | Framework    [Astro ^5](https://astro.build) + TypeScript strict (`astro/tsconfigs/strict`) |
-| Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` only on `/search` and `/item/[id]` |
+| Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` on `/`, `/search` and `/item/[id]` (every route is on-demand) |
 | UI components [shadcn/ui](https://ui.shadcn.com) (base-nova: button, badge, alert, pagination, input, separator) — React components rendered server-side into the `.astro` templates via `@astrojs/react`, **zero hydration** (no `client:` directives anywhere) |
 | Styling      [Tailwind CSS v4](https://tailwindcss.com) via `@tailwindcss/vite` for the shadcn primitives + the hand-rolled token system in `src/styles/global.css` (Basport palette mapped onto the shadcn theme variables) |
 | Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts`, `src/lib/whatsapp.ts` |
@@ -107,6 +124,7 @@ degrade into a "credentials are not configured" notice.
 | `EBAY_MARKETPLACE_ID` | no       | `EBAY_US`   | Browse API marketplace, sent as `X-EBAY-C-MARKETPLACE-ID`      |
 | `EBAY_ENV`            | no       | `production`| `production` → `https://api.ebay.com`, `sandbox` → `https://api.sandbox.ebay.com` |
 | `EBAY_SELLERS`        | no       | *(empty)*   | Comma-separated seller usernames; when set, searches are scoped to those stores via `filter=sellers:{a\|b\|c}` |
+| `EBAY_DEFAULT_QUERY`  | no       | `sneakers`  | Query the home catalog renders by default (first 24 listings). Read from the server environment at request time; empty/unset falls back to `sneakers` |
 | `WHATSAPP_NUMBER`     | no       | *(empty)*   | Store's WhatsApp number with country code (digits + any separators; stripped to digits server-side). Unset → all order buttons hidden |
 
 `.env` is gitignored. Non-`PUBLIC_` names are deliberate: `PUBLIC_` variables
@@ -122,7 +140,7 @@ src/
                               WhatsAppButton (shadcn-backed)
   components/ui/              shadcn/ui primitives (button, badge, alert,
                               pagination, input, separator) — server-rendered
-  pages/index.astro           static: hero + search + preset searches
+  pages/index.astro           on-demand: the live home catalog (prerender=false)
   pages/search.astro          on-demand: results + pagination (prerender=false)
   pages/item/[id].astro       on-demand: listing detail + variation matrix
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping
@@ -149,13 +167,16 @@ tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
 ## Verification performed
 
 - `npx vitest run` → 76 passed (76).
-- `npm run build` → completes with the Node adapter; `/` prerendered,
-  `/search` + `/item/[id]` left on-demand.
+- `npm run build` → completes with the Node adapter; **zero** routes are
+  prerendered (`/` , `/search` and `/item/[id]` are all on-demand) and the
+  client bundle stays ClientRouter-only (15.37 kB / 5.28 kB gzip).
 - Dev smoke (live credentials) → `/`, `/search?q=sneakers` and `/item/…`
-  pages return HTTP 200 with the Spanish UI, the variation matrix ("Tallas
-  disponibles" / "Colores disponibles" chips) on group listings, size chips
-  on the cards and zero outbound `href="https://…"` navigation (fonts are
-  link resources only).
+  pages return HTTP 200 with the Spanish UI, the home page rendering a live
+  24-listing catalog (48 `/item/` links), the variation matrix ("Tallas
+  disponibles" / "Colores disponibles" chips) on group listings, the two
+  social placeholders (`href="#"`, no external URL) in the masthead and
+  zero outbound `href="https://…"` navigation (fonts are link resources
+  only).
 
 ## Compliance notes
 
