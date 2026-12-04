@@ -1,9 +1,12 @@
 ---
-// One listing as a classified ad. Both links go to the LOCAL detail page —
-// nothing on the card navigates off-site (T9 hard rule). Links are never
-// nested: photo and title are separate <a>s.
+// One listing as a classified ad. The card links go to the LOCAL detail
+// page — the only off-site element is the optional WhatsApp order link
+// (wa.me, the user-requested order channel). Links are never nested:
+// photo and title are separate <a>s.
 import { formatPrice, mapCondition, type SearchItemView } from '../lib/ebay';
 import { sizeLabel } from '../lib/size';
+import { buildWhatsAppLink, getWhatsAppNumber } from '../lib/whatsapp';
+import WhatsAppButton from './WhatsAppButton.astro';
 
 interface Props {
   item: SearchItemView;
@@ -28,6 +31,16 @@ const meta = [
 ]
   .filter((part): part is string => Boolean(part))
   .join(' · ');
+
+// Compact order link: hidden entirely while WHATSAPP_NUMBER is unset —
+// the store never renders a dead wa.me button.
+const waHref = item.title
+  ? buildWhatsAppLink(getWhatsAppNumber(), {
+      title: item.title,
+      size: item.size ? sizeLabel(item.size) : undefined,
+      price: item.price?.value,
+    })
+  : null;
 ---
 
 <article class="product-card" style={`--i:${Math.min(index, 11)}`}>
@@ -53,7 +66,10 @@ const meta = [
       {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
     </h3>
     {item.size && <p class="product-card-size">Talla {sizeLabel(item.size)}</p>}
-    <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
+    <div class="product-card-buy">
+      <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
+      {waHref && <WhatsAppButton href={waHref} variant="compact" />}
+    </div>
     {shippingText && <p class="product-card-shipping">{shippingText}</p>}
     <p class="product-card-meta">{meta}</p>
   </div>
@@ -136,9 +152,18 @@ const meta = [
     color: inherit;
   }
 
-  .product-card-price {
+  /* Price row: price on the left, optional WhatsApp order link on the
+     right — the card stays clean either way. */
+  .product-card-buy {
     margin-top: auto;
     padding-top: 0.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .product-card-price {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-weight: 600;

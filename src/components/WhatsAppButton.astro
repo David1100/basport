@@ -1,0 +1,100 @@
+---
+// WhatsApp order CTA — wa.me links are the ONLY authorized external
+// navigation in Basport (the user-requested order channel; eBay outbound
+// links stay at absolute zero). Renders NOTHING when href is null/empty:
+// an unconfigured store shows no dead buttons, it hides them. Plain href,
+// no target/_blank, per the store's external-navigation rule.
+interface Props {
+  href?: string | null;
+  variant?: 'primary' | 'compact';
+}
+
+const { href, variant = 'primary' } = Astro.props;
+
+// Speech bubble + handset, drawn inline — no external assets, no hotlinks.
+const icon = `
+  <svg class="wa-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="currentColor">
+    <path d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.74.46 3.44 1.33 4.94L2 22l5.3-1.39a9.87 9.87 0 0 0 4.73 1.21h.01c5.46 0 9.9-4.44 9.9-9.9s-4.44-9.92-9.9-9.92Zm0 18.02h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.11.82.82-3.04-.19-.31a8.18 8.18 0 0 1-1.26-4.37c0-4.54 3.7-8.23 8.24-8.23 4.54 0 8.23 3.7 8.23 8.24 0 4.54-3.69 8.22-8.24 8.22Z"/>
+    <path d="M16.8 14.53c-.24-.12-1.42-.7-1.64-.78-.22-.08-.38-.12-.54.12-.16.24-.62.78-.76.94-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.42-1.34-1.66-.14-.24-.02-.37.1-.49.1-.1.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.3-.74-1.78-.2-.47-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2s.86 2.32.98 2.48c.12.16 1.7 2.59 4.12 3.63.58.25 1.03.4 1.38.51.58.18 1.1.16 1.52.1.46-.07 1.42-.58 1.62-1.14.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28Z"/>
+  </svg>
+`;
+---
+
+{
+  href && variant === 'primary' && (
+    <a class="wa-cta" href={href}>
+      <Fragment set:html={icon} />
+      <span>Pedir por WhatsApp</span>
+    </a>
+  )
+}
+
+{
+  href && variant === 'compact' && (
+    <a class="wa-compact" href={href} aria-label="Pedir por WhatsApp" title="Pedir por WhatsApp">
+      <Fragment set:html={icon} />
+    </a>
+  )
+}
+
+<style>
+  .wa-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    min-height: 44px;
+    padding: 0.6rem 1.15rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    text-decoration: none;
+    color: #ffffff;
+    background: #25d366;
+    border: 1px solid #25d366;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition:
+      background-color 120ms,
+      border-color 120ms,
+      transform 120ms var(--ease-out);
+  }
+
+  .wa-cta:active {
+    transform: scale(0.98);
+  }
+
+  .wa-icon {
+    flex: 0 0 auto;
+    display: block;
+  }
+
+  .wa-compact {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* Small glyph, 44px hit area: compact on screen, tappable on phones. */
+    width: 44px;
+    height: 44px;
+    color: #25d366;
+    border-radius: var(--radius);
+    transition: color 120ms, transform 120ms var(--ease-out);
+  }
+
+  .wa-compact:active {
+    transform: scale(0.96);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .wa-cta:hover {
+      background: #128c7e;
+      border-color: #128c7e;
+    }
+
+    .wa-compact:hover {
+      color: #128c7e;
+    }
+  }
+</style>

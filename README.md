@@ -44,8 +44,16 @@ Astro 5 as a real multi-page site that *navigates* like an SPA.
   Department, Size Type, Width) join the facts list with Spanish labels —
   aspect values stay exactly as sellers wrote them. If the group call fails
   for any reason, the page silently falls back to the plain single-item view.
-- **Nothing navigates off-site.** Photo, title and product links stay on the
-  local `/item/…` pages; there are no outbound eBay links and no
+- **WhatsApp orders.** When `WHATSAPP_NUMBER` is set (digits + country code,
+  separators allowed — they are stripped), a "Pedir por WhatsApp" button
+  appears on the detail page and a compact order link on every card. The
+  link is a `wa.me` deep link with a pre-filled es-CO order message (product
+  title, talla, color, precio USD) built by `src/lib/whatsapp.ts`. With the
+  variable unset the buttons render nothing — never a dead link. `wa.me` is
+  the store's **only** authorized external navigation; eBay outbound links
+  stay at absolute zero.
+- **Nothing else navigates off-site.** Photo, title and product links stay on
+  the local `/item/…` pages; there are no outbound eBay links and no
   `target="_blank"` anywhere — the footer's non-affiliation disclaimer is
   text-only. (Google Fonts `<link>`s are resources, not navigation.)
 - **Optional seller scope.** Set `EBAY_SELLERS=adidas,reebok,official_shoebacca`
@@ -89,6 +97,7 @@ degrade into a "credentials are not configured" notice.
 | `EBAY_MARKETPLACE_ID` | no       | `EBAY_US`   | Browse API marketplace, sent as `X-EBAY-C-MARKETPLACE-ID`      |
 | `EBAY_ENV`            | no       | `production`| `production` → `https://api.ebay.com`, `sandbox` → `https://api.sandbox.ebay.com` |
 | `EBAY_SELLERS`        | no       | *(empty)*   | Comma-separated seller usernames; when set, searches are scoped to those stores via `filter=sellers:{a\|b\|c}` |
+| `WHATSAPP_NUMBER`     | no       | *(empty)*   | Store's WhatsApp number with country code (digits + any separators; stripped to digits server-side). Unset → all order buttons hidden |
 
 `.env` is gitignored. Non-`PUBLIC_` names are deliberate: `PUBLIC_` variables
 are inlined into client JS, these must never be.
@@ -106,10 +115,12 @@ src/
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping
   lib/size.ts                 shoe-size extraction (title regex + item aspects)
   lib/variations.ts           item-group fetch + size/color/price aggregation
+  lib/whatsapp.ts             wa.me order-link builder + env number reader
   styles/global.css           design tokens + base + motion
 tests/ebay.test.ts            vitest suite for src/lib/ebay.ts (+ sellers allowlist)
 tests/size.test.ts            vitest suite for the size extraction module
 tests/variations.test.ts      vitest suite for the variations module
+tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
 ```
 
 ## Scripts
@@ -119,11 +130,11 @@ tests/variations.test.ts      vitest suite for the variations module
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (67 unit tests: eBay lib, seller allowlist, size extraction, variations) |
+| `npm run test`    | `vitest run` (76 unit tests: eBay lib, seller allowlist, size extraction, variations, WhatsApp links) |
 
 ## Verification performed
 
-- `npx vitest run` → 67 passed (67).
+- `npx vitest run` → 76 passed (76).
 - `npm run build` → completes with the Node adapter; `/` prerendered,
   `/search` + `/item/[id]` left on-demand.
 - Dev smoke (live credentials) → `/`, `/search?q=sneakers` and `/item/…`
@@ -134,9 +145,10 @@ tests/variations.test.ts      vitest suite for the variations module
 
 ## Compliance notes
 
-- Nothing on the storefront navigates the customer to eBay or any external
-  page: there are no outbound product links and no `target="_blank"`; the
-  footer's eBay non-affiliation disclaimer is plain text, no `<a>`.
+- Nothing on the storefront navigates the customer to eBay: there are no
+  outbound product links, no `target="_blank"`, and the footer's eBay
+  non-affiliation disclaimer is plain text, no `<a>`. The single authorized
+  external channel is the `wa.me` order link (no `target="_blank"` either).
 - eBay description HTML is never raw-embedded — it is stripped to plain text
   server-side (`stripHtml`).
 - The UI is Spanish (es-CO); listing titles and descriptions are shown as the

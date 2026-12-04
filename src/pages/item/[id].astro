@@ -4,10 +4,12 @@ export const prerender = false;
 // On-demand listing page: the frontmatter runs server-side per request.
 // The description is always stripped to plain text — eBay HTML is never
 // raw-embedded — every failure lands in a StatusMessage, and nothing here
-// navigates the customer off-site (T9 hard rule: no eBay button).
+// navigates the customer to eBay (the only off-site element is the
+// optional WhatsApp order link, wa.me).
 import Layout from '../../layouts/Layout.astro';
 import StatusMessage from '../../components/StatusMessage.astro';
 import VariationOptions from '../../components/VariationOptions.astro';
+import WhatsAppButton from '../../components/WhatsAppButton.astro';
 import {
   explainEbayError,
   formatPrice,
@@ -17,6 +19,7 @@ import {
 } from '../../lib/ebay';
 import { sizeLabel } from '../../lib/size';
 import { fetchVariations, type VariationSummary } from '../../lib/variations';
+import { buildWhatsAppLink, getWhatsAppNumber } from '../../lib/whatsapp';
 
 const rawId = Astro.params.id ?? '';
 let id = rawId;
@@ -74,6 +77,20 @@ const currentSizeLabel = size ? sizeLabel(size) : undefined;
 const currentColor = item?.aspects.find(
   (aspect) => aspect.name.trim().toLowerCase() === 'color',
 )?.value;
+
+// WhatsApp order link (wa.me — the store's ONLY authorized external
+// navigation). Hidden entirely while WHATSAPP_NUMBER is unset: the page
+// never renders a dead order button. Size label arrives pre-formatted
+// ("US 9.5" when the system is known), color as the seller's raw value,
+// price as the raw numeric string ("24.00").
+const waLink = item
+  ? buildWhatsAppLink(getWhatsAppNumber(), {
+      title: item.title,
+      size: currentSizeLabel,
+      color: currentColor,
+      price: item.price?.value,
+    })
+  : null;
 
 // Price range across the group's in-stock variations — only when the
 // options actually differ in price.
@@ -184,6 +201,7 @@ const facts = item
                 }
               </dl>
               <div class="item-actions">
+                {waLink && <WhatsAppButton href={waLink} variant="primary" />}
                 <a class="btn btn--ghost" href="/search">← Volver a la búsqueda</a>
               </div>
             </div>
