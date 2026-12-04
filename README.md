@@ -12,7 +12,11 @@ Astro 5 as a real multi-page site that *navigates* like an SPA.
   in the shared layout `<head>`, so every route change is client-side — while
   still being ordinary routed pages. There is **zero custom client-side
   JavaScript**: the search bar is a plain `GET` form and pagination is real
-  links.
+  links. The shadcn/ui primitives (alerts, badges, search input/button,
+  pagination, WhatsApp CTAs) are React components rendered **server-side**
+  into the `.astro` templates — no `client:` hydration directive exists, so
+  they ship as static, accessible markup with no React chunk in the client
+  bundle.
 - **Credentials never reach the browser.** `/search` and `/item/[id]` are
   marked `export const prerender = false`, so their frontmatter runs on the
   Node server per request. `src/lib/ebay.ts` (the only place that talks to
@@ -68,6 +72,8 @@ Astro 5 as a real multi-page site that *navigates* like an SPA.
 | ------------ | ------------------------------------------------------------ |
 | Framework    [Astro ^5](https://astro.build) + TypeScript strict (`astro/tsconfigs/strict`) |
 | Rendering    `output: 'static'` + `@astrojs/node` (standalone); `prerender = false` only on `/search` and `/item/[id]` |
+| UI components [shadcn/ui](https://ui.shadcn.com) (base-nova: button, badge, alert, pagination, input, separator) — React components rendered server-side into the `.astro` templates via `@astrojs/react`, **zero hydration** (no `client:` directives anywhere) |
+| Styling      [Tailwind CSS v4](https://tailwindcss.com) via `@tailwindcss/vite` for the shadcn primitives + the hand-rolled token system in `src/styles/global.css` (Basport palette mapped onto the shadcn theme variables) |
 | Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts`, `src/lib/whatsapp.ts` |
 | Fonts        Google Fonts: Archivo Black (display), Archivo (body), IBM Plex Mono (prices/labels) |
 | Client JS    None beyond Astro's ClientRouter runtime                      |
@@ -108,7 +114,10 @@ are inlined into client JS, these must never be.
 src/
   layouts/Layout.astro        meta + fonts + <ClientRouter /> + Header/Footer
   components/                 Header, SearchBar, ProductCard, ProductGrid,
-                              Pagination, StatusMessage, Footer, VariationOptions
+                              Pagination, StatusMessage, Footer, VariationOptions,
+                              WhatsAppButton (shadcn-backed)
+  components/ui/              shadcn/ui primitives (button, badge, alert,
+                              pagination, input, separator) — server-rendered
   pages/index.astro           static: hero + search + preset searches
   pages/search.astro          on-demand: results + pagination (prerender=false)
   pages/item/[id].astro       on-demand: listing detail + variation matrix
@@ -116,7 +125,8 @@ src/
   lib/size.ts                 shoe-size extraction (title regex + item aspects)
   lib/variations.ts           item-group fetch + size/color/price aggregation
   lib/whatsapp.ts             wa.me order-link builder + env number reader
-  styles/global.css           design tokens + base + motion
+  lib/utils.ts                shadcn cn() class helper (clsx + tailwind-merge)
+  styles/global.css           design tokens + shadcn theme mapping + base + motion
 tests/ebay.test.ts            vitest suite for src/lib/ebay.ts (+ sellers allowlist)
 tests/size.test.ts            vitest suite for the size extraction module
 tests/variations.test.ts      vitest suite for the variations module

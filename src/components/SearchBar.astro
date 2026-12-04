@@ -1,6 +1,15 @@
 ---
-// Plain GET form: /search?q=… — the SPA has zero custom client-side JS, so
-// this is a real form navigation that ClientRouter picks up automatically.
+// Plain GET form → /search?q=…, now built on the shadcn Input + Button
+// primitives (server-rendered React — no client: hydration anywhere; the
+// ClientRouter picks the form navigation up automatically). All prior
+// behavior kept: real form navigation, hero|compact sizes, the ≥16px input
+// floor (no focus-zoom on phones), enterkeyhint, Spanish labels/aria.
+// Note: the HTML-native attribute names are passed lowercase and as strings
+// on purpose — React 19's static renderer emits unknown attributes verbatim,
+// so camelCase aliases like autoComplete would land in the DOM literally.
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+
 interface Props {
   q?: string;
   size?: 'hero' | 'compact';
@@ -13,7 +22,7 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 <form class:list={['searchbar', `searchbar--${size}`]} action="/search" method="get" role="search">
   <label class="searchbar-label" for={id}>Busca en el marketplace</label>
   <div class="searchbar-row">
-    <input
+    <Input
       id={id}
       type="search"
       name="q"
@@ -24,8 +33,9 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
       autocapitalize="off"
       enterkeyhint="search"
       spellcheck="false"
+      className="searchbar-input"
     />
-    <button type="submit">Buscar</button>
+    <Button type="submit" variant="default" className="searchbar-submit">Buscar</Button>
   </div>
 </form>
 
@@ -58,55 +68,42 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
     outline-offset: 2px;
   }
 
-  .searchbar input {
+  /* React-rendered shadcn internals — :global() selectors. The joined-bar
+     look maps the primitives back onto Basport tokens. */
+  :global(.searchbar-row [data-slot='input']) {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 48px; /* 44px+ tap target and room for the 16px type floor */
     border: 0;
     background: transparent;
     padding: 0.75rem 1rem;
     font-size: 1.0625rem; /* ≥16px: no focus-zoom on phones */
     line-height: 1.4;
     color: var(--ink);
-    -webkit-appearance: none;
-    appearance: none;
     border-radius: 0;
+    box-shadow: none;
   }
 
-  .searchbar input:focus {
-    outline: none;
-  }
-
-  .searchbar input::placeholder {
+  :global(.searchbar-row [data-slot='input']::placeholder) {
     color: var(--ink-faint);
     font-family: var(--font-mono);
     font-style: normal;
   }
 
-  .searchbar button {
+  :global(.searchbar-row [data-slot='input']:focus) {
+    outline: none;
+  }
+
+  :global(.searchbar-row [data-slot='button']) {
     flex: 0 0 auto;
+    min-height: 48px;
     border: 0;
-    border-left: 1px solid var(--ink);
-    background: var(--ink);
-    color: var(--paper);
+    border-radius: 0;
     padding: 0.75rem 1.25rem;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     cursor: pointer;
-    -webkit-appearance: none;
-    appearance: none;
-    border-radius: 0;
-    transition: background-color 120ms;
-  }
-
-  .searchbar button:active {
-    background: var(--accent-deep);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .searchbar button:hover {
-      background: var(--accent-deep);
-    }
   }
 </style>

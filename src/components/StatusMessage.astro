@@ -1,7 +1,14 @@
 ---
-// Boxed classified-ad notice: used for empty queries, API failures and
-// missing listings. Pages catch EbayError into { title, detail } via
-// explainEbayError and hand it here — a failure never renders a stack trace.
+// Boxed notice built on the shadcn Alert primitive (server-rendered React —
+// no client: hydration anywhere). Pages catch EbayError into { title, detail }
+// via explainEbayError and hand it here — a failure never renders a stack
+// trace. Tone semantics preserved: error → destructive variant + role="alert",
+// info → default variant + role="status"; the shadcn component's hardcoded
+// role="alert" is overridden through the props spread. The Basport box look
+// (raised surface, ink border, hairline outline, tone left edge) is mapped
+// back onto tokens via global CSS.
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+
 interface Props {
   tone?: 'error' | 'info';
   title: string;
@@ -9,18 +16,30 @@ interface Props {
 }
 
 const { tone = 'info', title, detail } = Astro.props;
+
+const variant = tone === 'error' ? 'destructive' : 'default';
+const role = tone === 'error' ? 'alert' : 'status';
+const kicker = tone === 'error' ? 'Aviso — acción necesaria' : 'Aviso';
+const alertClass = tone === 'error' ? 'status-alert status-alert--error' : 'status-alert status-alert--info';
 ---
 
-<div class:list={['status', `status--${tone}`]} role={tone === 'error' ? 'alert' : 'status'}>
-  <p class="status-kicker">{tone === 'error' ? 'Aviso — acción necesaria' : 'Aviso'}</p>
-  <p class="status-title">{title}</p>
-  {detail && <p class="status-detail">{detail}</p>}
-  <slot />
-</div>
+<Alert variant={variant} role={role} className={alertClass}>
+  <AlertTitle>{title}</AlertTitle>
+  <AlertDescription className="status-description">
+    <p class="status-kicker">{kicker}</p>
+    {detail && <p class="status-detail">{detail}</p>}
+    <slot />
+  </AlertDescription>
+</Alert>
 
-<style>
-  .status {
+<style is:global>
+  /* Everything below targets the React-rendered shadcn markup (it carries no
+     Astro scope hash), so the block is global by design — is:global, since
+     Astro drops <style> blocks that hold only :global() selectors. */
+
+  .status-alert {
     max-width: 38rem;
+    color: var(--ink);
     background: var(--paper-raised);
     border: 1px solid var(--ink);
     outline: 1px solid var(--rule);
@@ -30,12 +49,16 @@ const { tone = 'info', title, detail } = Astro.props;
     box-shadow: var(--shadow-card);
   }
 
-  .status--error {
-    border-left: 6px solid var(--accent);
+  .status-alert--error {
+    border-left: 6px solid var(--destructive);
   }
 
-  .status--info {
+  .status-alert--info {
     border-left: 6px solid var(--ink-soft);
+  }
+
+  .status-alert .status-description {
+    color: var(--ink-soft);
   }
 
   .status-kicker {
@@ -47,10 +70,13 @@ const { tone = 'info', title, detail } = Astro.props;
     color: var(--ink-faint);
   }
 
+  .status-alert--error .status-kicker {
+    color: var(--destructive);
+  }
+
   .status-title {
-    margin-bottom: 0.35rem;
     font-family: var(--font-display);
-    font-weight: 700;
+    font-weight: 400;
     font-size: var(--text-lg);
     line-height: var(--leading-snug);
     text-wrap: balance;
@@ -62,7 +88,12 @@ const { tone = 'info', title, detail } = Astro.props;
     max-width: 34rem;
   }
 
-  :global(.status a) {
+  /* Tighter paragraph rhythm inside the notice than shadcn's default mb-4. */
+  .status-description p:not(:last-child) {
+    margin-bottom: 0.35rem;
+  }
+
+  .status-alert a {
     color: var(--accent-deep);
     text-underline-offset: 3px;
   }

@@ -1,11 +1,13 @@
 ---
 // Variation matrix for a listing group: every size and color the seller
-// defined across the item group, as display-only chips. No links, no
-// handlers, no client JS — the page prints the option sheet, it does
-// not navigate anywhere. Out-of-stock options are dimmed and struck
-// through; the current variation's options carry the deep accent.
+// defined across the item group, as display-only shadcn Badge chips
+// (server-rendered React — no links, no handlers, no client JS; the page
+// prints the option sheet, it does not navigate anywhere). Variants:
+// available = default (deep-blue fill), out-of-stock = outline + strike +
+// title="Agotado", the current variation's options add the accent ring.
 // eBay aspect values are seller data and stay untouched; the only copy
 // here is neutral es-CO.
+import { Badge } from '@/components/ui/badge';
 import { sizeLabel } from '../lib/size';
 import type { VariationSummary } from '../lib/variations';
 
@@ -22,6 +24,17 @@ const { sizes = [], colors = [], currentSize, currentColor } = Astro.props;
 
 const currentSizeNormalized = (currentSize ?? '').trim().toLowerCase();
 const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
+
+// shadcn Badge variants: deep-blue fill for in-stock options, outline for
+// the sold-out ones (plus the strike and the title, kept from the original).
+const chipClassFor = (current: boolean, inStock: boolean) =>
+  [
+    'variation-chip',
+    current && 'variation-chip--current',
+    !inStock && 'variation-chip--sold-out',
+  ]
+    .filter(Boolean)
+    .join(' ');
 ---
 
 {
@@ -36,15 +49,13 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
             label.trim().toLowerCase() === currentSizeNormalized;
           return (
             <li>
-              <span
-                class:list={[
-                  'chip',
-                  { 'chip--current': current, 'chip--sold-out': !size.inStock },
-                ]}
+              <Badge
+                variant={size.inStock ? 'default' : 'outline'}
+                className={chipClassFor(current, size.inStock)}
                 title={!size.inStock ? 'Agotado' : undefined}
               >
                 {label}
-              </span>
+              </Badge>
             </li>
           );
         })}
@@ -64,15 +75,13 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
             color.value.trim().toLowerCase() === currentColorNormalized;
           return (
             <li>
-              <span
-                class:list={[
-                  'chip',
-                  { 'chip--current': current, 'chip--sold-out': !color.inStock },
-                ]}
+              <Badge
+                variant={color.inStock ? 'default' : 'outline'}
+                className={chipClassFor(current, color.inStock)}
                 title={!color.inStock ? 'Agotado' : undefined}
               >
                 {color.value}
-              </span>
+              </Badge>
             </li>
           );
         })}
@@ -107,24 +116,21 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
     list-style: none;
   }
 
-  /* Same spec-line language as the size chip beside the price: mono,
-     tabular numerals, ink outline on the light wash. Chips are content,
-     so they stay selectable. */
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    max-width: 100%;
-    padding: 0.25rem 0.65rem;
+  /* React-rendered shadcn Badge — :global() selectors. The spec-line
+     language stays: mono, tabular numerals, sharp 2px radius. Chips are
+     content, so they stay selectable and get no tap-target minimum. */
+  :global(.variation-chip) {
+    height: auto;
+    min-height: 1.65rem;
+    padding: 0.25rem 0.7rem;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
-    color: var(--ink);
-    background: var(--wash);
-    border: 1px solid var(--ink);
     border-radius: var(--radius);
+    max-width: 100%;
   }
 
-  .chip--sold-out {
+  :global(.variation-chip--sold-out) {
     color: var(--ink-faint);
     background: transparent;
     border-color: var(--rule);
@@ -132,13 +138,10 @@ const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
     text-decoration-thickness: 1px;
   }
 
-  /* The variation the visitor is reading: deep-accent state, declared
-     after the sold-out style so a current-but-sold-out option keeps its
-     accent and its strike. */
-  .chip--current {
-    color: var(--accent-deep);
-    background: var(--accent-wash);
-    border-color: var(--accent);
+  /* The variation the visitor is reading: accent ring over the deep-blue
+     fill (or over the outline when sold out — the strike survives). */
+  :global(.variation-chip--current) {
     font-weight: 600;
+    box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--accent);
   }
 </style>

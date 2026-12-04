@@ -2,7 +2,9 @@
 // One listing as a classified ad. The card links go to the LOCAL detail
 // page — the only off-site element is the optional WhatsApp order link
 // (wa.me, the user-requested order channel). Links are never nested:
-// photo and title are separate <a>s.
+// photo and title are separate <a>s. Condition and size render as shadcn
+// Badge chips (server-rendered React — secondary/outline variants).
+import { Badge } from '@/components/ui/badge';
 import { formatPrice, mapCondition, type SearchItemView } from '../lib/ebay';
 import { sizeLabel } from '../lib/size';
 import { buildWhatsAppLink, getWhatsAppNumber } from '../lib/whatsapp';
@@ -61,11 +63,15 @@ const waHref = item.title
     </a>
   )}
   <div class="product-card-body">
-    <p class="product-card-condition">{condition}</p>
+    <Badge variant="secondary" className="card-chip card-chip--condition">{condition}</Badge>
     <h3 class="product-card-title">
       {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
     </h3>
-    {item.size && <p class="product-card-size">Talla {sizeLabel(item.size)}</p>}
+    {item.size && (
+      <Badge variant="outline" className="card-chip card-chip--size">
+        {'Talla ' + sizeLabel(item.size)}
+      </Badge>
+    )}
     <div class="product-card-buy">
       <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
       {waHref && <WhatsAppButton href={waHref} variant="compact" />}
@@ -128,12 +134,31 @@ const waHref = item.title
     padding: 0.95rem 1rem 1.05rem;
   }
 
-  .product-card-condition {
+  /* React-rendered shadcn Badges — :global() selectors. The spec-line
+     language stays: mono, tabular numerals, sharp 2px radius; the size
+     chip keeps clear of the deep accent, reserved for prices and CTAs. */
+  :global(.card-chip) {
+    height: auto;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 0.2rem 0.55rem;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
+    border-radius: var(--radius);
+  }
+
+  :global(.card-chip--condition) {
+    font-weight: 500;
     letter-spacing: 0.12em;
-    color: var(--ink-faint);
+    color: var(--ink-soft);
+  }
+
+  :global(.card-chip--size) {
+    font-weight: 600;
+    color: var(--ink);
   }
 
   .product-card-title {
@@ -178,26 +203,6 @@ const waHref = item.title
     font-size: var(--text-xs);
     letter-spacing: 0.04em;
     color: var(--ink-soft);
-  }
-
-  /* Size chip: mono, tabular numerals, ink outline on the light wash — the
-     spec-line style. Stays clear of the deep accent, which is reserved for
-     prices and CTAs. */
-  .product-card-size {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    padding: 0.15rem 0.55rem;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--ink);
-    background: var(--wash);
-    border: 1px solid var(--ink);
-    border-radius: var(--radius);
   }
 
   .product-card-meta {

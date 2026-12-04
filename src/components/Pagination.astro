@@ -1,5 +1,19 @@
 ---
-// Real <a> pagination — no JS. Preserves q, limit and offset in every href.
+// Real <a> pagination on the shadcn Pagination primitives (server-rendered
+// React — no client: hydration anywhere). The windowing logic, the q/limit/
+// offset hrefs with the seller selection threaded through (T8), rel
+// prev/next, aria-current and the es-CO labels are all preserved; shadcn
+// provides the accessible markup (nav > ul > li > a, data-slot markers).
+import {
+  Pagination as PaginationNav,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from '@/components/ui/pagination';
+
 interface Props {
   q: string;
   offset: number;
@@ -32,55 +46,72 @@ numbers.forEach((page, i) => {
 });
 ---
 
-<nav class="pagination" aria-label="Páginas de resultados">
-  {
-    currentPage > 1 ? (
-      <a class="pagination-step" rel="prev" href={hrefFor(currentPage - 1)}>
-        <span aria-hidden="true">←</span> Anterior
-      </a>
-    ) : (
-      <span class="pagination-step pagination-step--off" aria-disabled="true">
-        <span aria-hidden="true">←</span> Anterior
-      </span>
-    )
-  }
-  <ul class="pagination-numbers">
+<PaginationNav className="pagination" aria-label="Páginas de resultados">
+  <PaginationContent className="pagination-content">
+    <PaginationItem>
+      {
+        currentPage > 1 ? (
+          <PaginationPrevious
+            href={hrefFor(currentPage - 1)}
+            text="Anterior"
+            rel="prev"
+            aria-label="Página anterior"
+            className="pagination-step pagination-step-prev"
+          />
+        ) : (
+          <span class="pagination-step pagination-step--off" aria-disabled="true">
+            <span aria-hidden="true">←</span> Anterior
+          </span>
+        )
+      }
+    </PaginationItem>
+
     {
       entries.map((entry) =>
         entry.kind === 'gap' ? (
-          <li class="pagination-gap" aria-hidden="true">…</li>
-        ) : entry.page === currentPage ? (
-          <li>
-            <a
-              class="pagination-number pagination-number--current"
-              aria-current="page"
+          <PaginationItem>
+            <PaginationEllipsis className="pagination-gap" />
+          </PaginationItem>
+        ) : (
+          <PaginationItem>
+            <PaginationLink
               href={hrefFor(entry.page)}
+              isActive={entry.page === currentPage}
+              aria-label={`Página ${entry.page}`}
+              className="pagination-step pagination-number"
             >
               {entry.page}
-            </a>
-          </li>
-        ) : (
-          <li>
-            <a class="pagination-number" href={hrefFor(entry.page)}>{entry.page}</a>
-          </li>
+            </PaginationLink>
+          </PaginationItem>
         ),
       )
     }
-  </ul>
-  {
-    currentPage < pageCount ? (
-      <a class="pagination-step" rel="next" href={hrefFor(currentPage + 1)}>
-        Siguiente <span aria-hidden="true">→</span>
-      </a>
-    ) : (
-      <span class="pagination-step pagination-step--off" aria-disabled="true">
-        Siguiente <span aria-hidden="true">→</span>
-      </span>
-    )
-  }
-</nav>
 
-<style>
+    <PaginationItem>
+      {
+        currentPage < pageCount ? (
+          <PaginationNext
+            href={hrefFor(currentPage + 1)}
+            text="Siguiente"
+            rel="next"
+            aria-label="Página siguiente"
+            className="pagination-step pagination-step-next"
+          />
+        ) : (
+          <span class="pagination-step pagination-step--off" aria-disabled="true">
+            Siguiente <span aria-hidden="true">→</span>
+          </span>
+        )
+      }
+    </PaginationItem>
+  </PaginationContent>
+</PaginationNav>
+
+<style is:global>
+  /* React-rendered shadcn markup carries no Astro scope hash, so this block
+     is global by design — is:global, since Astro drops <style> blocks that
+     hold only :global() selectors. */
+
   .pagination {
     display: flex;
     flex-wrap: wrap;
@@ -92,8 +123,14 @@ numbers.forEach((page, i) => {
     padding-top: var(--space-4);
   }
 
-  .pagination-step,
-  .pagination-number {
+  .pagination-content {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  /* 44px tap targets, mono numerals, hairline borders on the raised wash. */
+  .pagination a[data-slot='pagination-link'],
+  .pagination-step--off {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -101,17 +138,24 @@ numbers.forEach((page, i) => {
     min-width: 44px;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
-    text-decoration: none;
     color: var(--ink-soft);
     border: 1px solid var(--rule);
     background: var(--paper-raised);
     border-radius: var(--radius);
     padding-inline: 0.55rem;
-    transition: color 120ms, border-color 120ms, background-color 120ms;
+    box-shadow: none;
   }
 
-  .pagination-number--current {
+  /* The Previous/Next labels are hidden on small screens by shadcn's
+     `hidden sm:block` span — the storefront shows them at every width. */
+  .pagination a[data-slot='pagination-link'] > span {
+    display: inline-flex;
+  }
+
+  /* Current page: ink fill, like the selected chip language. */
+  .pagination a[data-slot='pagination-link'][data-active='true'] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--paper);
@@ -121,31 +165,20 @@ numbers.forEach((page, i) => {
     opacity: 0.4;
   }
 
-  .pagination-numbers {
-    list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin: 0;
-    padding: 0;
-  }
-
   .pagination-gap {
-    align-self: center;
     color: var(--ink-faint);
     padding-inline: 0.1rem;
   }
 
-  @media (hover: hover) and (pointer: fine) {
-    .pagination-step:hover,
-    .pagination-number:hover {
-      color: var(--accent-deep);
-      border-color: var(--accent);
-    }
+  .pagination a[data-slot='pagination-link']:active {
+    background: var(--accent-wash);
   }
 
-  .pagination-step:active,
-  .pagination-number:active {
-    background: var(--accent-wash);
+  @media (hover: hover) and (pointer: fine) {
+    .pagination a[data-slot='pagination-link']:hover {
+      color: var(--accent-deep);
+      border-color: var(--accent);
+      background: var(--paper-raised);
+    }
   }
 </style>
