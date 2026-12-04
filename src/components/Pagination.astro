@@ -5,14 +5,17 @@ interface Props {
   offset: number;
   limit: number;
   total: number;
+  sellers?: string[];
 }
 
-const { q, offset, limit, total } = Astro.props;
+const { q, offset, limit, total, sellers = [] } = Astro.props;
 
 const pageCount = Math.max(1, Math.ceil(total / limit));
 const currentPage = Math.min(Math.floor(offset / limit) + 1, pageCount);
+const sellerParam =
+  sellers.length > 0 ? `&sellers=${encodeURIComponent(sellers.join(','))}` : '';
 const hrefFor = (page: number) =>
-  `/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}`;
+  `/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}${sellerParam}`;
 
 // Compact window: first page, last page, and the neighbours of the current one.
 const numbers = [...new Set(

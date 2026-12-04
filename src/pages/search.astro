@@ -106,7 +106,13 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
             {Math.min(offset + result.items.length, result.total).toLocaleString('en-US')}
           </p>
           <ProductGrid items={result.items} />
-          <Pagination q={q} offset={offset} limit={limit} total={result.total} />
+          <Pagination
+            q={q}
+            offset={offset}
+            limit={limit}
+            total={result.total}
+            sellers={activeSellers}
+          />
         </>
       )
     }
