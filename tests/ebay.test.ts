@@ -1,0 +1,427 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildSearchUrl,
+  buildTokenRequest,
+  EbayError,
+  explainEbayError,
+  formatPrice,
+  getItem,
+  getSearchPage,
+  parseTokenResponse,
+  stripHtml,
+  type EbayEnvConfig,
+  type FetchFn,
+} from '../src/lib/ebay';
+
+const CONFIG: EbayEnvConfig = {
+  clientId: 'test-client',
+  clientSecret: 'test-secret',
+  marketplaceId: 'EBAY_US',
+  apiEnv: 'production',
+};
+
+const SEARCH_BODY = {
+  total: 3,
+  itemSummaries: [
+    {
+      itemId: 'v1|1|0',
+      title: 'Full item',
+      price: { value: '19.99', currency: 'USD' },
+      image: { imageUrl: 'https://i.ebayimg.com/a.jpg' },
+      itemWebUrl: 'https://www.ebay.com/itm/1',
+      condition: 'NEW',
+      itemLocation: 'Austin, TX',
+      seller: { username: 'seller-one' },
+      shippingOptions: [{ shippingCost: { value: '0.00', currency: 'USD' } }],
+      estimatedAvailableQuantity: 2,
+    },
+    { itemId: 'v1|2|0', title: 'Minimal item' },
+    { title: 'No id — dropped' },
+  ],
+};
+
+const ITEM_BODY = {
+  itemId: 'abc/123',
+  title: 'Vintage camera',
+  description:
+    '<p>All-original body.</p><p>Light seals replaced in 2024.</p><script>alert(1)</script>',
+  price: { value: '45.00', currency: 'USD' },
+  image: { imageUrl: 'https://i.ebayimg.com/big.jpg' },
+  itemWebUrl: 'https://www.ebay.com/itm/123',
+  condition: 'USED',
+  itemLocation: 'Austin, TX',
+  seller: { username: 'shutterbug' },
+  shippingOptions: [{ shippingCost: { value: '0.00', currency: 'USD' } }],
+  estimatedAvailableQuantity: 3,
+};
+
+interface FakeRoute {
+  match: (url: string) => boolean;
+  respond: () => { status: number; body: unknown };
+}
+
+function fakeFetch(routes: FakeRoute[]) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fn = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const route = routes.find((candidate) => candidate.match(url));
+    if (!route) throw new TypeError(`Unexpected request: ${url}`);
+    const { status, body } = route.respond();
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    } as unknown as Response;
+  }) as unknown as FetchFn;
+  return { fn, calls };
+}
+
+describe('buildSearchUrl', () => {
+  it('builds the Browse search URL with encoded query, limit and offset', () => {
+    expect(
+      buildSearchUrl(CONFIG, { q: 'lego star wars', limit: 24, offset: 48 }),
+    ).toBe(
+      'https://api.ebay.com/buy/browse/v1/item_summary/search?q=lego%20star%20wars&limit=24&offset=48',
+    );
+  });
+
+  it('defaults limit and offset, and swaps the sandbox base URL', () => {
+    expect(buildSearchUrl({ ...CONFIG, apiEnv: 'sandbox' }, { q: 'watch' })).toBe(
+      'https://api.sandbox.ebay.com/buy/browse/v1/item_summary/search?q=watch&limit=24&offset=0',
+    );
+  });
+
+  it('clamps limit and offset into eBay-safe ranges', () => {
+    const url = buildSearchUrl(CONFIG, { q: 'x', limit: 1000, offset: -5 });
+    expect(url).toContain('limit=200');
+    expect(url).toContain('offset=0');
+  });
+});
+
+describe('buildTokenRequest', () => {
+  it('posts client_credentials against the OAuth token endpoint with Basic auth', () => {
+    const request = buildTokenRequest(CONFIG);
+    expect(request.url).toBe('https://api.ebay.com/identity/v1/oauth2/token');
+    expect(request.init.method).toBe('POST');
+    const headers = new Headers(request.init.headers as HeadersInit);
+    expect(headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(headers.get('Authorization')).toBe(
+      `Basic ${Buffer.from('test-client:test-secret').toString('base64')}`,
+    );
+    expect(String(request.init.body)).toBe(
+      'grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope',
+    );
+  });
+
+  it('points at the sandbox host when configured', () => {
+    const request = buildTokenRequest({ ...CONFIG, apiEnv: 'sandbox' });
+    expect(request.url).toBe('https://api.sandbox.ebay.com/identity/v1/oauth2/token');
+  });
+});
+
+describe('parseTokenResponse', () => {
+  it('extracts the bearer token and expiry from the eBay payload', () => {
+    const now = 1_700_000_000_000;
+    expect(parseTokenResponse({ access_token: 'tok', expires_in: 7200 }, now)).toEqual({
+      token: 'tok',
+      expiresAt: now + 7_200_000,
+    });
+  });
+
+  it('falls back to a two-hour expiry and rejects empty tokens', () => {
+    expect(parseTokenResponse({ access_token: 'tok' }, 5)).toEqual({
+      token: 'tok',
+      expiresAt: 5 + 7_200_000,
+    });
+    expect(() => parseTokenResponse({ access_token: '   ' }, 5)).toThrow(EbayError);
+  });
+});
+
+describe('getSearchPage', () => {
+  it('reuses the cached token until expires_in minus the five-minute margin', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok-1', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    const base = {
+      q: 'drone',
+      limit: 24,
+      offset: 0,
+      clientId: 'cache-client',
+      clientSecret: 's',
+      fetchFn: fn,
+    };
+
+    await getSearchPage({ ...base, nowFn: () => 1_000 });
+    await getSearchPage({ ...base, nowFn: () => 1_000 + 60_000 });
+    const tokenCallsWithinValidity = calls.filter((call) => call.url.includes('/identity/'));
+    expect(tokenCallsWithinValidity).toHaveLength(1);
+    expect(tokenCallsWithinValidity[0]?.init?.headers).toMatchObject({
+      Authorization: `Basic ${Buffer.from('cache-client:s').toString('base64')}`,
+    });
+
+    // expires_in (7200s) minus the 5-minute margin → refresh after 6900s.
+    await getSearchPage({ ...base, nowFn: () => 1_000 + 6_900_001 });
+    expect(calls.filter((call) => call.url.includes('/identity/'))).toHaveLength(2);
+  });
+
+  it('sends the bearer token and marketplace header on the search request', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    await getSearchPage({
+      q: 'drone',
+      clientId: 'header-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.init?.headers).toMatchObject({
+      Authorization: 'Bearer tok',
+      'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US',
+    });
+  });
+
+  it('maps summaries defensively: full item, minimal item, and drops items without an id', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    const result = await getSearchPage({
+      q: 'drone',
+      clientId: 'map-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.total).toBe(3);
+    expect(result.items).toHaveLength(2);
+    const [full, minimal] = result.items;
+    expect(full).toEqual({
+      id: 'v1|1|0',
+      title: 'Full item',
+      price: { value: '19.99', currency: 'USD' },
+      imageUrl: 'https://i.ebayimg.com/a.jpg',
+      itemWebUrl: 'https://www.ebay.com/itm/1',
+      condition: 'NEW',
+      itemLocation: 'Austin, TX',
+      sellerName: 'seller-one',
+      shipping: { value: '0.00', currency: 'USD' },
+      quantity: 2,
+    });
+    expect(minimal).toEqual({
+      id: 'v1|2|0',
+      title: 'Minimal item',
+      price: null,
+      imageUrl: null,
+      itemWebUrl: null,
+      condition: null,
+      itemLocation: null,
+      sellerName: null,
+      shipping: null,
+      quantity: null,
+    });
+  });
+
+  it('returns an empty page without calling the API when the query is blank', async () => {
+    const { fn, calls } = fakeFetch([]);
+    const result = await getSearchPage({ q: '   ', fetchFn: fn });
+    expect(result).toEqual({ total: 0, items: [] });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('raises a typed config error before any request when credentials are missing', async () => {
+    const { fn, calls } = fakeFetch([]);
+    await expect(getSearchPage({ q: 'drone', fetchFn: fn })).rejects.toMatchObject({
+      code: 'config',
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('maps 401 invalid_client, 429, and unexpected payloads onto typed errors', async () => {
+    const tokenRejected = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 401, body: {} }),
+      },
+    ]);
+    await expect(
+      getSearchPage({ q: 'drone', clientId: 'auth-1', clientSecret: 's', fetchFn: tokenRejected.fn }),
+    ).rejects.toMatchObject({ code: 'auth' });
+
+    const searchRejected = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 't', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/'),
+        respond: () => ({ status: 401, body: {} }),
+      },
+    ]);
+    await expect(
+      getSearchPage({
+        q: 'drone',
+        clientId: 'auth-2',
+        clientSecret: 's',
+        fetchFn: searchRejected.fn,
+        nowFn: () => 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'auth' });
+
+    const rateLimited = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 't', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/'),
+        respond: () => ({ status: 429, body: {} }),
+      },
+    ]);
+    await expect(
+      getSearchPage({
+        q: 'drone',
+        clientId: 'auth-3',
+        clientSecret: 's',
+        fetchFn: rateLimited.fn,
+        nowFn: () => 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'rate_limit' });
+
+    const malformed = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 't', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/'),
+        respond: () => ({ status: 200, body: 'not-json' }),
+      },
+    ]);
+    await expect(
+      getSearchPage({
+        q: 'drone',
+        clientId: 'auth-4',
+        clientSecret: 's',
+        fetchFn: malformed.fn,
+        nowFn: () => 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'api' });
+  });
+
+  it('wraps network failures into a typed network error', async () => {
+    const failing = (async () => {
+      throw new TypeError('network down');
+    }) as unknown as FetchFn;
+    await expect(
+      getSearchPage({ q: 'drone', clientId: 'net-1', clientSecret: 's', fetchFn: failing }),
+    ).rejects.toMatchObject({ code: 'network' });
+  });
+});
+
+describe('getItem', () => {
+  it('fetches the item detail, encodes the id, and strips description HTML', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/buy/browse/v1/item/'),
+        respond: () => ({ status: 200, body: ITEM_BODY }),
+      },
+    ]);
+    const item = await getItem('abc/123', {
+      clientId: 'item-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(calls[calls.length - 1]?.url).toBe(
+      'https://api.ebay.com/buy/browse/v1/item/abc%2F123',
+    );
+    expect(item.title).toBe('Vintage camera');
+    expect(item.descriptionText).toBe('All-original body.\nLight seals replaced in 2024.');
+    expect(item.price).toEqual({ value: '45.00', currency: 'USD' });
+    expect(item.shipping).toEqual({ value: '0.00', currency: 'USD' });
+    expect(item.quantity).toBe(3);
+  });
+
+  it('maps a 404 onto a not_found error', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/buy/browse/v1/item/'),
+        respond: () => ({ status: 404, body: {} }),
+      },
+    ]);
+    await expect(
+      getItem('gone', {
+        clientId: 'item-404',
+        clientSecret: 's',
+        fetchFn: fn,
+        nowFn: () => 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('stripHtml', () => {
+  it('strips tags, drops scripts and styles, and decodes entities', () => {
+    expect(
+      stripHtml(
+        '<p>A &lt;b&gt;tag&lt;/b&gt;<br>line&#39;s &#x27;nother</p><style>.x{color:red}</style>',
+      ),
+    ).toBe("A <b>tag</b>\nline's 'nother");
+  });
+
+  it('collapses runs of whitespace but keeps line breaks', () => {
+    expect(stripHtml('<div>One</div>   <div>Two</div><div>Three</div>')).toBe(
+      'One\nTwo\nThree',
+    );
+  });
+});
+
+describe('formatPrice', () => {
+  it('formats a currency value for display and tolerates junk', () => {
+    expect(formatPrice({ value: '19.99', currency: 'USD' })).toBe('$19.99');
+    expect(formatPrice({ value: '12.00', currency: 'EUR' })).toContain('12.00');
+    expect(formatPrice(null)).toBeNull();
+    expect(formatPrice({ value: '', currency: 'USD' })).toBeNull();
+    expect(formatPrice({ value: 'contact seller', currency: 'USD' })).toBe('USD contact seller');
+  });
+});
+
+describe('explainEbayError', () => {
+  it('explains typed eBay failures in plain language', () => {
+    expect(explainEbayError(new EbayError('auth', 'bad keys')).title).toBe('bad keys');
+    expect(explainEbayError(new EbayError('not_found', 'gone')).title).toBe('gone');
+    const mystery = explainEbayError(new Error('boom'));
+    expect(mystery.title).not.toBe('boom');
+  });
+});

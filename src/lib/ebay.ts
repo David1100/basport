@@ -1,0 +1,585 @@
+/**
+ * eBay Browse API client — server-side only.
+ *
+ * Credentials are read from the server environment (import.meta.env in Astro
+ * frontmatter / server modules, with process.env as a runtime fallback). This
+ * module is never imported by client-side code: the only JavaScript that ships
+ * to the browser is Astro's ClientRouter runtime.
+ *
+ * Design notes:
+ * - fetchFn/nowFn are injectable so tests can fake time and transport.
+ * - The OAuth application token is cached at module level and reused until
+ *   expires_in minus a five-minute safety margin.
+ * - Every eBay response field is treated as potentially absent; summaries are
+ *   mapped into strict view models with defensive fallbacks.
+ */
+
+const OAUTH_SCOPE = 'https://api.ebay.com/oauth/api_scope';
+const TOKEN_PATH = '/identity/v1/oauth2/token';
+const SEARCH_PATH = '/buy/browse/v1/item_summary/search';
+const ITEM_PATH = '/buy/browse/v1/item';
+
+const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+const DEFAULT_TOKEN_TTL_SECONDS = 7200;
+const DEFAULT_SEARCH_LIMIT = 24;
+const SEARCH_LIMIT_MAX = 200;
+const SEARCH_OFFSET_MAX = 10_000;
+
+export type FetchFn = typeof fetch;
+export type NowFn = () => number;
+
+export type EbayErrorCode =
+  | 'config'
+  | 'auth'
+  | 'rate_limit'
+  | 'not_found'
+  | 'api'
+  | 'network';
+
+/** Typed error surfaced to pages; pages catch it into a StatusMessage. */
+export class EbayError extends Error {
+  readonly code: EbayErrorCode;
+  readonly status?: number;
+
+  constructor(code: EbayErrorCode, message: string, status?: number) {
+    super(message);
+    this.name = 'EbayError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface EbayEnvConfig {
+  clientId: string;
+  clientSecret: string;
+  marketplaceId: string;
+  apiEnv: 'production' | 'sandbox';
+}
+
+export interface EbayOptions extends Partial<EbayEnvConfig> {
+  fetchFn?: FetchFn;
+  nowFn?: NowFn;
+}
+
+export interface SearchOptions extends EbayOptions {
+  q: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface PriceView {
+  value: string;
+  currency: string;
+}
+
+export interface SearchItemView {
+  id: string;
+  title: string;
+  price: PriceView | null;
+  imageUrl: string | null;
+  itemWebUrl: string | null;
+  condition: string | null;
+  itemLocation: string | null;
+  sellerName: string | null;
+  shipping: PriceView | null;
+  quantity: number | null;
+}
+
+export interface SearchResult {
+  total: number;
+  items: SearchItemView[];
+}
+
+export interface ItemDetailView extends SearchItemView {
+  /** Description with all HTML stripped — never render raw eBay HTML. */
+  descriptionText: string | null;
+}
+
+export interface TokenRequest {
+  url: string;
+  init: RequestInit;
+}
+
+export interface CachedToken {
+  token: string;
+  /** Absolute epoch ms at which the token expires (now + expires_in * 1000). */
+  expiresAt: number;
+}
+
+export interface StatusNotice {
+  title: string;
+  detail: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Config                                                              */
+/* ------------------------------------------------------------------ */
+
+/** Browse API host per environment. */
+export function apiBaseFor(apiEnv: EbayEnvConfig['apiEnv']): string {
+  return apiEnv === 'sandbox' ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
+}
+
+function envValue(key: string): string | undefined {
+  // import.meta.env is typed/known at build time in Astro; the cast keeps this
+  // module usable from plain Node (vitest) where env keys are simply absent.
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+  const fromMeta = metaEnv?.[key];
+  if (typeof fromMeta === 'string' && fromMeta.trim().length > 0) return fromMeta;
+  const fromProcess =
+    typeof process !== 'undefined' ? process.env?.[key] : undefined;
+  if (typeof fromProcess === 'string' && fromProcess.trim().length > 0) return fromProcess;
+  return undefined;
+}
+
+/**
+ * Merge explicit overrides over server env. Missing or empty credentials
+ * throw a typed config error that pages catch into a StatusMessage.
+ */
+export function resolveConfig(options: EbayOptions = {}): EbayEnvConfig {
+  const clientId = options.clientId ?? envValue('EBAY_CLIENT_ID');
+  const clientSecret = options.clientSecret ?? envValue('EBAY_CLIENT_SECRET');
+  if (!clientId || !clientSecret) {
+    throw new EbayError(
+      'config',
+      'eBay credentials are not configured. Set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET (see .env.example).',
+    );
+  }
+  const apiEnv =
+    (options.apiEnv ?? envValue('EBAY_ENV') ?? 'production') === 'sandbox'
+      ? 'sandbox'
+      : 'production';
+  const marketplaceId =
+    options.marketplaceId ?? envValue('EBAY_MARKETPLACE_ID') ?? 'EBAY_US';
+  return { clientId, clientSecret, marketplaceId, apiEnv };
+}
+
+/* ------------------------------------------------------------------ */
+/* Low-level request/response builders (exposed for tests)             */
+/* ------------------------------------------------------------------ */
+
+function toBase64(value: string): string {
+  if (typeof Buffer !== 'undefined') return Buffer.from(value, 'utf8').toString('base64');
+  return btoa(value);
+}
+
+export function buildTokenRequest(config: EbayEnvConfig): TokenRequest {
+  return {
+    url: `${apiBaseFor(config.apiEnv)}${TOKEN_PATH}`,
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Authorization: `Basic ${toBase64(`${config.clientId}:${config.clientSecret}`)}`,
+      },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        scope: OAUTH_SCOPE,
+      }).toString(),
+    },
+  };
+}
+
+export function parseTokenResponse(payload: unknown, now: number): CachedToken {
+  const accessToken =
+    typeof payload === 'object' && payload !== null
+      ? (payload as Record<string, unknown>).access_token
+      : undefined;
+  const token = typeof accessToken === 'string' ? accessToken : '';
+  if (!token.trim()) {
+    throw new EbayError('api', 'eBay returned a token response without an access token.');
+  }
+  const rawExpiresIn =
+    typeof payload === 'object' && payload !== null
+      ? (payload as Record<string, unknown>).expires_in
+      : undefined;
+  const expiresIn =
+    typeof rawExpiresIn === 'number' && Number.isFinite(rawExpiresIn) && rawExpiresIn > 0
+      ? rawExpiresIn
+      : DEFAULT_TOKEN_TTL_SECONDS;
+  return { token, expiresAt: now + expiresIn * 1000 };
+}
+
+function clampInt(
+  value: number | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(value)));
+}
+
+export function buildSearchUrl(
+  config: EbayEnvConfig,
+  query: { q: string; limit?: number; offset?: number },
+): string {
+  const limit = clampInt(query.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
+  const offset = clampInt(query.offset, 0, SEARCH_OFFSET_MAX, 0);
+  return `${apiBaseFor(config.apiEnv)}${SEARCH_PATH}?q=${encodeURIComponent(query.q)}&limit=${limit}&offset=${offset}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Transport with typed failures                                       */
+/* ------------------------------------------------------------------ */
+
+interface Deps {
+  fetchFn: FetchFn;
+  now: () => number;
+}
+
+function deps(options: EbayOptions): Deps {
+  return {
+    fetchFn: options.fetchFn ?? globalThis.fetch,
+    now: options.nowFn ?? Date.now,
+  };
+}
+
+async function fetchJson(
+  url: string,
+  init: RequestInit,
+  d: Deps,
+  describeFailure: (status: number) => EbayError,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await d.fetchFn(url, init);
+  } catch (err) {
+    if (err instanceof EbayError) throw err;
+    throw new EbayError(
+      'network',
+      'Could not reach eBay. Check the server connection and try again.',
+    );
+  }
+  if (!response.ok) throw describeFailure(response.status);
+  try {
+    return await response.json();
+  } catch {
+    throw new EbayError(
+      'api',
+      `eBay returned invalid JSON (HTTP ${response.status}).`,
+      response.status,
+    );
+  }
+}
+
+function tokenFailure(status: number): EbayError {
+  if (status === 401) {
+    return new EbayError(
+      'auth',
+      'eBay rejected the credentials (HTTP 401 invalid_client). Production keys cannot call the sandbox API and vice versa — check EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_ENV.',
+      401,
+    );
+  }
+  if (status === 429) {
+    return new EbayError(
+      'rate_limit',
+      'eBay is rate limiting the token endpoint (HTTP 429). Wait a moment and try again.',
+      429,
+    );
+  }
+  return new EbayError('api', `The eBay token request failed (HTTP ${status}).`, status);
+}
+
+function searchFailure(status: number): EbayError {
+  if (status === 401) {
+    return new EbayError(
+      'auth',
+      'eBay rejected the search request (HTTP 401). The access token was not accepted — try again in a moment.',
+      401,
+    );
+  }
+  if (status === 429) {
+    return new EbayError(
+      'rate_limit',
+      'eBay is rate limiting search requests (HTTP 429). Wait a moment and try again.',
+      429,
+    );
+  }
+  return new EbayError('api', `The eBay search request failed (HTTP ${status}).`, status);
+}
+
+function itemFailure(status: number): EbayError {
+  if (status === 404) {
+    return new EbayError('not_found', 'This listing is no longer available on eBay.', 404);
+  }
+  if (status === 401) {
+    return new EbayError(
+      'auth',
+      'eBay rejected the item request (HTTP 401). The access token was not accepted — try again in a moment.',
+      401,
+    );
+  }
+  if (status === 429) {
+    return new EbayError(
+      'rate_limit',
+      'eBay is rate limiting item requests (HTTP 429). Wait a moment and try again.',
+      429,
+    );
+  }
+  return new EbayError('api', `The eBay item request failed (HTTP ${status}).`, status);
+}
+
+/* ------------------------------------------------------------------ */
+/* OAuth application token (module-level cache)                        */
+/* ------------------------------------------------------------------ */
+
+const tokenCache = new Map<string, CachedToken>();
+
+function cacheKeyFor(config: EbayEnvConfig): string {
+  return `${config.apiEnv}:${config.clientId}`;
+}
+
+async function getToken(config: EbayEnvConfig, d: Deps): Promise<string> {
+  const cacheKey = cacheKeyFor(config);
+  const now = d.now();
+  const cached = tokenCache.get(cacheKey);
+  // Reuse the token until expires_in minus the five-minute safety margin.
+  if (cached && now < cached.expiresAt - TOKEN_REFRESH_MARGIN_MS) return cached.token;
+  const request = buildTokenRequest(config);
+  const payload = await fetchJson(request.url, request.init, d, tokenFailure);
+  const entry = parseTokenResponse(payload, now);
+  tokenCache.set(cacheKey, entry);
+  return entry.token;
+}
+
+function invalidateToken(config: EbayEnvConfig): void {
+  tokenCache.delete(cacheKeyFor(config));
+}
+
+/* ------------------------------------------------------------------ */
+/* Defensive response mapping                                          */
+/* ------------------------------------------------------------------ */
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+function asPrice(value: unknown): PriceView | null {
+  const rec = asRecord(value);
+  if (!rec) return null;
+  const priceValue = asString(rec.value);
+  const currency = asString(rec.currency);
+  if (!priceValue && !currency) return null;
+  return { value: priceValue ?? '', currency: currency ?? '' };
+}
+
+function asShipping(value: unknown): PriceView | null {
+  if (!Array.isArray(value)) return null;
+  const first = asRecord(value[0]);
+  return first ? asPrice(first.shippingCost) : null;
+}
+
+function asQuantity(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** Map one eBay itemSummary onto the view model; null when it has no id. */
+export function mapSummary(summary: unknown): SearchItemView | null {
+  const rec = asRecord(summary);
+  if (!rec) return null;
+  const id = asString(rec.itemId);
+  if (!id) return null;
+  return {
+    id,
+    title: asString(rec.title) ?? 'Untitled listing',
+    price: asPrice(rec.price),
+    imageUrl: asString(asRecord(rec.image)?.imageUrl),
+    itemWebUrl: asString(rec.itemWebUrl),
+    condition: asString(rec.condition),
+    itemLocation: asString(rec.itemLocation),
+    sellerName: asString(asRecord(rec.seller)?.username),
+    shipping: asShipping(rec.shippingOptions),
+    quantity: asQuantity(rec.estimatedAvailableQuantity),
+  };
+}
+
+const searchHeaders = (config: EbayEnvConfig, token: string): HeadersInit => ({
+  Authorization: `Bearer ${token}`,
+  'X-EBAY-C-MARKETPLACE-ID': config.marketplaceId,
+});
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                          */
+/* ------------------------------------------------------------------ */
+
+/** One page of Browse search results, server-side. */
+export async function getSearchPage(options: SearchOptions): Promise<SearchResult> {
+  const q = typeof options.q === 'string' ? options.q.trim() : '';
+  if (!q) return { total: 0, items: [] };
+
+  const config = resolveConfig(options);
+  const d = deps(options);
+  const token = await getToken(config, d);
+
+  const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
+  const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
+  const url = buildSearchUrl(config, { q, limit, offset });
+
+  let payload: unknown;
+  try {
+    payload = await fetchJson(
+      url,
+      { headers: searchHeaders(config, token) },
+      d,
+      searchFailure,
+    );
+  } catch (err) {
+    // A rejected token is cached poison — drop it so the next attempt refreshes.
+    if (err instanceof EbayError && err.code === 'auth') invalidateToken(config);
+    throw err;
+  }
+
+  const rec = asRecord(payload);
+  if (!rec) throw new EbayError('api', 'eBay search returned an unexpected payload.');
+  const total =
+    typeof rec.total === 'number' && Number.isFinite(rec.total) ? rec.total : 0;
+  const summaries = Array.isArray(rec.itemSummaries) ? rec.itemSummaries : [];
+  const items = summaries
+    .map(mapSummary)
+    .filter((item): item is SearchItemView => item !== null);
+  return { total, items };
+}
+
+/** One item detail record, server-side. */
+export async function getItem(id: string, options: EbayOptions = {}): Promise<ItemDetailView> {
+  const normalizedId = typeof id === 'string' ? id.trim() : '';
+  if (!normalizedId) {
+    throw new EbayError('not_found', 'This listing could not be found.');
+  }
+
+  const config = resolveConfig(options);
+  const d = deps(options);
+  const token = await getToken(config, d);
+  const url = `${apiBaseFor(config.apiEnv)}${ITEM_PATH}/${encodeURIComponent(normalizedId)}`;
+
+  let payload: unknown;
+  try {
+    payload = await fetchJson(
+      url,
+      { headers: searchHeaders(config, token) },
+      d,
+      itemFailure,
+    );
+  } catch (err) {
+    if (err instanceof EbayError && err.code === 'auth') invalidateToken(config);
+    throw err;
+  }
+
+  const rec = asRecord(payload);
+  if (!rec) throw new EbayError('api', 'eBay returned an unexpected payload for this item.');
+  const mapped = mapSummary(rec);
+  if (!mapped) throw new EbayError('api', 'eBay returned an item without an id.');
+  const description = asString(rec.description);
+  return {
+    ...mapped,
+    descriptionText: description ? stripHtml(description) : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Plain-text helpers                                                  */
+/* ------------------------------------------------------------------ */
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  rdquo: '\u201D',
+  ldquo: '\u201C',
+  deg: '\u00B0',
+  euro: '\u20AC',
+  pound: '\u00A3',
+  yen: '\u00A5',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  middot: '\u00B7',
+  bull: '\u2022',
+  laquo: '\u00AB',
+  raquo: '\u00BB',
+};
+
+function safeFromCodePoint(codePoint: number): string {
+  if (!Number.isFinite(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return '';
+  return String.fromCodePoint(codePoint);
+}
+
+/** Strip eBay description HTML down to readable plain text. Never raw-embed. */
+export function stripHtml(html: string): string {
+  return html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|section|table|ul|ol)>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
+      safeFromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, dec: string) => safeFromCodePoint(Number(dec)))
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip|rsquo|lsquo|rdquo|ldquo|deg|euro|pound|yen|copy|reg|trade|middot|bull|laquo|raquo);/g, (_, name: string) => NAMED_ENTITIES[name] ?? ' ')
+    .replace(/[ \t]+/g, ' ')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/* ------------------------------------------------------------------ */
+/* Display + error helpers used by pages                               */
+/* ------------------------------------------------------------------ */
+
+/** Format a price for display (en-US, currency style) or null when absent. */
+export function formatPrice(price: PriceView | null | undefined): string | null {
+  const value = (price?.value ?? '').trim();
+  if (!value) return null;
+  const currency = (price?.currency ?? '').trim();
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return currency ? `${currency} ${value}` : value;
+  }
+  if (/^[A-Za-z]{3}$/.test(currency)) {
+    try {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: currency.toUpperCase(),
+      }).format(numeric);
+    } catch {
+      // Unknown-but-well-formed currency → fall through to the raw form.
+    }
+  }
+  return currency ? `${currency} ${value}` : value;
+}
+
+const ERROR_HINTS: Record<EbayErrorCode, string> = {
+  config: 'Credentials are read from the server environment (see .env.example).',
+  auth: 'Double-check EBAY_CLIENT_ID and EBAY_CLIENT_SECRET, and that EBAY_ENV matches the key set you generated (production vs sandbox).',
+  rate_limit: 'eBay throttles busy clients. Wait a moment and try again.',
+  not_found: 'The listing may have ended or been removed from the marketplace.',
+  api: 'eBay answered with an unexpected response. Try again in a moment.',
+  network: 'The server could not reach eBay. Check the connection and try again.',
+};
+
+/** Turn any thrown value into a user-facing notice without leaking internals. */
+export function explainEbayError(err: unknown): StatusNotice {
+  if (err instanceof EbayError) {
+    return { title: err.message, detail: ERROR_HINTS[err.code] };
+  }
+  return { title: 'Something went wrong talking to eBay.', detail: ERROR_HINTS.api };
+}
