@@ -537,14 +537,18 @@ describe('parseSellerSelection', () => {
     expect(parseSellerSelection('adidas, ADIDAS, adidas', ALLOWLIST)).toEqual(['adidas']);
   });
 
-  it('falls back to the full allowlist when the input is missing or blank', () => {
-    expect(parseSellerSelection(null, ALLOWLIST)).toEqual(ALLOWLIST);
-    expect(parseSellerSelection(undefined, ALLOWLIST)).toEqual(ALLOWLIST);
-    expect(parseSellerSelection('', ALLOWLIST)).toEqual(ALLOWLIST);
-    expect(parseSellerSelection('   ', ALLOWLIST)).toEqual(ALLOWLIST);
+  it('returns NO scope when the parameter is missing or blank (the "Otras tiendas" view)', () => {
+    // A missing `sellers` parameter means the whole marketplace, which is
+    // what the "Otras tiendas" chip links to. It is NOT the same as
+    // "the whole allowlist" — that only happens for an invalid selection.
+    expect(parseSellerSelection(null, ALLOWLIST)).toEqual([]);
+    expect(parseSellerSelection(undefined, ALLOWLIST)).toEqual([]);
+    expect(parseSellerSelection('', ALLOWLIST)).toEqual([]);
+    expect(parseSellerSelection('   ', ALLOWLIST)).toEqual([]);
   });
 
-  it('falls back to the full allowlist when nothing in the input is valid (injection attempt)', () => {
+  it('falls back to the full allowlist when the parameter is present but nothing in it is valid (injection attempt)', () => {
+    // Failsafe: a manipulated URL never opens the whole marketplace.
     expect(parseSellerSelection('notaseller', ALLOWLIST)).toEqual(ALLOWLIST);
     expect(parseSellerSelection('adidas">, <script', ALLOWLIST)).toEqual(ALLOWLIST);
   });

@@ -7,8 +7,15 @@
  * but raw URL input is NEVER trusted: this module keeps only values that
  * exist in the allowlist (case-insensitively), maps them back to their
  * canonical spelling, and falls back to the full allowlist whenever the
- * selection is missing or entirely unknown. Values that never passed through
+ * selection is entirely unknown. Values that never passed through
  * here can never reach an eBay request.
+ *
+ * Semantics of the `sellers` URL parameter:
+ * - absent  → NO scope: the whole marketplace is searched (the "Otras
+ *   tiendas" entry point). Distinct from "the whole allowlist".
+ * - present and valid  → that canonical subset.
+ * - present but fully invalid (injection attempt, unknown seller) →
+ *   the full allowlist, never raw input and never an error.
  */
 
 /** Parse a comma-separated `sellers` URL value against the allowlist. */
@@ -22,7 +29,9 @@ export function parseSellerSelection(
   if (canonical.length === 0) return [];
 
   const input = typeof urlValue === 'string' ? urlValue.trim() : '';
-  if (!input) return [...canonical];
+  // No `sellers` parameter at all → no scope: the caller searches the whole
+  // marketplace (this is what the "Otras tiendas" entry point links to).
+  if (!input) return [];
 
   const canonicalByLower = new Map(canonical.map((name) => [name.toLowerCase(), name]));
   const selected: string[] = [];

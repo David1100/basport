@@ -28,8 +28,9 @@ const offset = Number.isNaN(rawOffset) ? 0 : Math.min(Math.max(rawOffset, 0), MA
 
 // Seller scope: EBAY_SELLERS configures the allowlist; a `?sellers=` URL value
 // is sanitized against it. Raw URL input never reaches the eBay request — only
-// canonical allowlist usernames do. No allowlist configured → the whole
-// marketplace (exact pre-T8 behavior).
+// canonical allowlist usernames do. No `sellers` parameter → no scope at all
+// (whole marketplace, the "Otras tiendas" view). No allowlist configured →
+// the whole marketplace (exact pre-T8 behavior).
 const sellerAllowlist = allowedSellers();
 const activeSellers = parseSellerSelection(params.get('sellers'), sellerAllowlist);
 
@@ -49,7 +50,7 @@ if (q) {
 }
 
 const sellerParam =
-  sellerAllowlist.length > 0 ? `&sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
+  activeSellers.length > 0 ? `&sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
 const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}`;
 ---
 
@@ -57,7 +58,7 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   <section class="container page-head rise" style="--i:0">
     <p class="kicker">Catálogo / Búsqueda</p>
     {
-      sellerAllowlist.length > 0 && (
+      activeSellers.length > 0 && (
         <p class="kicker seller-kicker">
           <span class="seller-kicker-label">De:</span>{' '}
           <span class="seller-kicker-names">
