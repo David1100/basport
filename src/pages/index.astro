@@ -13,6 +13,7 @@ import SearchBar from '../components/SearchBar.astro';
 import ProductGrid from '../components/ProductGrid.astro';
 import StatusMessage from '../components/StatusMessage.astro';
 import { allowedSellers, explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
+import { storeDisplayName } from '../lib/stores';
 
 const CATALOG_LIMIT = 24;
 
@@ -58,11 +59,19 @@ try {
 }
 
 // Store chips: one per allowed seller, each drilling into /search with the
-// canonical selection (never raw URL input).
+// canonical selection (never raw URL input). The LABEL is the readable store
+// name; the canonical username stays in the URL (the filter key sent to eBay
+// is always the canonical value) and on the chip's `title` for traceability.
 const sellerStores = sellerAllowlist.map((seller) => ({
-  label: seller,
+  label: storeDisplayName(seller),
+  username: seller,
   href: `/search?q=${encodeURIComponent(defaultQuery)}&sellers=${encodeURIComponent(seller)}`,
 }));
+
+// "Otras tiendas" is NOT part of the allowlist: it opens the WHOLE
+// marketplace, so its URL carries NO `sellers` parameter at all. It must
+// never be sent upstream as a seller filter.
+const otherStoresHref = `/search?q=${encodeURIComponent(defaultQuery)}`;
 
 // "Ver todo el catálogo" keeps the seller selection threaded.
 const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
@@ -74,8 +83,14 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
 
 <Layout title="Catálogo · Basport">
   <section class="container catalog-head rise" style="--i:0">
-    <p class="kicker">Catálogo Basport</p>
-    <h1 class="catalog-title">Tenis originales de las tiendas oficiales</h1>
+    <p class="kicker catalog-eyebrow">Tiendas oficiales · Envíos internacionales</p>
+    <h1 class="catalog-title">
+      Los tenis originales de las <span class="catalog-title-accent">tiendas oficiales</span>
+    </h1>
+    <p class="catalog-lede">
+      Catálogo en vivo de las tiendas verificadas de eBay. Arma tu pedido por WhatsApp y te lo
+      entregamos en Colombia.
+    </p>
     <div class="catalog-search">
       <SearchBar q="" size="compact" id="home-catalog-input" />
     </div>
@@ -88,9 +103,16 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
         <ul class="seller-stores-chips">
           {sellerStores.map((store) => (
             <li>
-              <a class="seller-chip" href={store.href}>{store.label}</a>
+              <a class="seller-chip" href={store.href} title={store.username}>
+                {store.label}
+              </a>
             </li>
           ))}
+          <li>
+            <a class="seller-chip seller-chip--other" href={otherStoresHref} title="Todo el marketplace">
+              Otras tiendas
+            </a>
+          </li>
         </ul>
       </section>
     )
@@ -141,25 +163,84 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
 </Layout>
 
 <style>
+  /* ------------------------------------------------------------------------
+     The catalog head — the hero block.
+     Monochrome sport-retail, square edges, no shadows: the impact comes from
+     the type scale (Archivo Black, uppercase, tight leading), the ONE blue
+     accent phrase, the generous vertical rhythm and the soft blue wash on
+     white. #194da7 is the accent because it is the blue that keeps AA
+     contrast against white (7.4:1); #2a9cd9 does not and stays a border /
+     hover color only.
+     ------------------------------------------------------------------------ */
   .catalog-head {
-    padding-bottom: var(--space-4);
+    position: relative;
+    padding-top: clamp(2.5rem, 6vw, 5rem);
+    padding-bottom: clamp(2rem, 4.5vw, 3.75rem);
     border-bottom: 1px solid var(--rule);
+    isolation: isolate;
+  }
+
+  /* A soft blue wash fading into the white canvas — no border, no shadow. */
+  .catalog-head::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      180deg,
+      rgba(42, 156, 217, 0.12) 0%,
+      rgba(42, 156, 217, 0.05) 45%,
+      rgba(42, 156, 217, 0) 100%
+    );
+    pointer-events: none;
+  }
+
+  .catalog-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: var(--accent-deep);
+  }
+
+  /* The hairline rule that follows the eyebrow — the "system" detail that
+     keeps the block from reading like a generic landing hero. */
+  .catalog-eyebrow::after {
+    content: '';
+    width: clamp(2rem, 6vw, 5rem);
+    height: 1px;
+    background: var(--accent);
   }
 
   .catalog-title {
-    margin-top: 0.4rem;
-    font-size: var(--text-2xl);
+    margin-top: clamp(0.9rem, 2vw, 1.4rem);
+    font-size: var(--text-3xl);
+    line-height: var(--leading-tight);
     text-transform: uppercase;
+    letter-spacing: -0.02em;
+    max-width: 22ch;
+  }
+
+  .catalog-title-accent {
+    color: var(--accent-deep);
+  }
+
+  .catalog-lede {
+    margin-top: clamp(0.9rem, 1.8vw, 1.25rem);
+    max-width: 46ch;
+    font-size: var(--text-base);
+    color: var(--ink-soft);
+    text-wrap: pretty;
   }
 
   .catalog-search {
     display: flex;
     justify-content: flex-start;
-    margin-top: var(--space-3);
+    margin-top: clamp(1.4rem, 3vw, 2.25rem);
   }
 
   .catalog-search :global(.searchbar) {
     max-width: 34rem;
+    width: 100%;
   }
 
   .catalog-body {
@@ -214,6 +295,15 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
     transform: scale(0.98);
   }
 
+  /* "Otras tiendas" is visually distinct: an outlined, white chip against the
+     solid black store chips — it reads as "everything else", not a store. */
+  .seller-chip--other {
+    background: var(--paper);
+    border-color: var(--ink-faint);
+    color: var(--ink-soft);
+    border-style: dashed;
+  }
+
   .catalog-cta {
     margin-top: var(--space-6);
     padding-top: var(--space-4);
@@ -243,6 +333,24 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
     .seller-chip:hover {
       background: var(--ink);
       color: var(--paper);
+    }
+
+    .seller-chip--other:hover {
+      background: var(--paper);
+      color: var(--accent-deep);
+      border-color: var(--accent-deep);
+    }
+  }
+
+  /* Narrow phones: the headline scales down, the search bar keeps the full
+     width and nothing overflows horizontally at 360px. */
+  @media (max-width: 480px) {
+    .catalog-title {
+      max-width: 100%;
+    }
+
+    .catalog-lede {
+      max-width: 100%;
     }
   }
 </style>

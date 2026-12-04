@@ -11,6 +11,7 @@ import Pagination from '../components/Pagination.astro';
 import StatusMessage from '../components/StatusMessage.astro';
 import { allowedSellers, explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
 import { parseSellerSelection } from '../lib/sellers';
+import { storeDisplayNames } from '../lib/stores';
 
 const DEFAULT_LIMIT = 24;
 const MAX_LIMIT = 48;
@@ -31,6 +32,10 @@ const offset = Number.isNaN(rawOffset) ? 0 : Math.min(Math.max(rawOffset, 0), MA
 // marketplace (exact pre-T8 behavior).
 const sellerAllowlist = allowedSellers();
 const activeSellers = parseSellerSelection(params.get('sellers'), sellerAllowlist);
+
+// Readable names for the kicker. The canonical usernames stay on each span
+// as `title` for traceability — only the visible label is prettified.
+const activeSellerNames = storeDisplayNames(activeSellers);
 
 let result: SearchResult | null = null;
 let failure: { title: string; detail: string } | null = null;
@@ -55,7 +60,16 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
       sellerAllowlist.length > 0 && (
         <p class="kicker seller-kicker">
           <span class="seller-kicker-label">De:</span>{' '}
-          <span class="seller-kicker-names">{activeSellers.join(' · ')}</span>
+          <span class="seller-kicker-names">
+            {activeSellerNames.map((name, index) => (
+              <>
+                {index > 0 && ' · '}
+                <span class="seller-kicker-name" title={activeSellers[index]}>
+                  {name}
+                </span>
+              </>
+            ))}
+          </span>
         </p>
       )
     }
@@ -156,7 +170,8 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   }
 
   /* Active seller stores, printed like a small classifieds slug. The names
-     stay lowercase (they are eBay usernames); only the label is uppercased. */
+     are the READABLE store names (Adidas, Reebok, Shoebacca); the canonical
+     eBay username rides along as the `title` of each one for traceability. */
   .seller-kicker {
     margin-top: 0.4rem;
     color: var(--ink-faint);
@@ -165,6 +180,10 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   .seller-kicker-names {
     text-transform: none;
     letter-spacing: 0.08em;
+  }
+
+  .seller-kicker-name {
+    color: var(--ink-soft);
   }
 
   /* eBay/provider error strings stay verbatim in English (they quote exact

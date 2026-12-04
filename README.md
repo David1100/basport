@@ -34,6 +34,24 @@ multi-page site that *navigates* like an SPA.
   (fallback `sneakers`); the value is read from the server environment at
   request time, so a deployed Node server can change it without a rebuild.
   Any eBay failure degrades into a notice, never a crash.
+- **The catalog head is the hero.** A large uppercase Archivo Black headline
+  ("Los tenis originales de las **tiendas oficiales**" — one phrase accented
+  in the deep brand blue `#194DA7`, the blue that keeps AA contrast on
+  white), an uppercase eyebrow line, the compact search bar, generous
+  vertical padding and a soft blue wash on white. Square edges, no shadows:
+  the impact comes from the type scale and the space, in the monochrome
+  sport-retail genre.
+- **Stores are named, not machine ids.** The "Tiendas" chips and the search
+  kicker show the READABLE store names (`Adidas`, `Reebok`, `Shoebacca`)
+  produced by `src/lib/stores.ts`, which maps the known storefronts and
+  prettifies any future seller (a trailing `official` token is dropped, the
+  rest is Title Cased). Display names are UI-ONLY: the seller filter sent
+  upstream to eBay is ALWAYS the canonical username, which also rides along
+  on each chip as its `title` attribute for traceability.
+- **"Otras tiendas" opens the whole marketplace.** The last chip in the
+  "Tiendas" strip is visually distinct (outlined, dashed border) and links to
+  `/search?q=…` with NO `sellers` parameter — it is not part of the
+  allowlist and is never sent upstream as a seller filter.
 - **Failures are notices, not crashes.** Every eBay failure (missing
   credentials, 401 invalid client, 429 rate limit, 404 listing, network)
   becomes a boxed `StatusMessage` on the page.
@@ -145,12 +163,14 @@ src/
   pages/item/[id].astro       on-demand: listing detail + variation matrix
   lib/ebay.ts                 OAuth token cache, search/item fetch, mapping
   lib/size.ts                 shoe-size extraction (title regex + item aspects)
+  lib/stores.ts               readable store names for eBay seller usernames
   lib/variations.ts           item-group fetch + size/color/price aggregation
   lib/whatsapp.ts             wa.me order-link builder + env number reader
   lib/utils.ts                shadcn cn() class helper (clsx + tailwind-merge)
   styles/global.css           design tokens + shadcn theme mapping + base + motion
 tests/ebay.test.ts            vitest suite for src/lib/ebay.ts (+ sellers allowlist)
 tests/size.test.ts            vitest suite for the size extraction module
+tests/stores.test.ts          vitest suite for the readable store-name mapper
 tests/variations.test.ts      vitest suite for the variations module
 tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
 ```
@@ -162,11 +182,11 @@ tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
 | `npm run dev`     | Dev server on `http://localhost:4321` |
 | `npm run build`   | Static build + Node server output in `dist/` |
 | `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (76 unit tests: eBay lib, seller allowlist, size extraction, variations, WhatsApp links) |
+| `npm run test`    | `vitest run` (86 unit tests: eBay lib, seller allowlist, size extraction, store names, variations, WhatsApp links) |
 
 ## Verification performed
 
-- `npx vitest run` → 76 passed (76).
+- `npx vitest run` → 86 passed (86).
 - `npm run build` → completes with the Node adapter; **zero** routes are
   prerendered (`/` , `/search` and `/item/[id]` are all on-demand) and the
   client bundle stays ClientRouter-only (15.37 kB / 5.28 kB gzip).
@@ -177,6 +197,13 @@ tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
   social placeholders (`href="#"`, no external URL) in the masthead and
   zero outbound `href="https://…"` navigation (fonts are link resources
   only).
+- Hero/chips smoke → the home page serves the uppercase Archivo Black
+  headline with the blue accent phrase, the four store chips labelled
+  `Adidas`, `Reebok`, `Shoebacca` and `Otras tiendas`, the first three
+  keeping their canonical `sellers=adidas_official|reebok_official|
+  official_shoebacca` filter keys and the last one linking to `/search?q=…`
+  with no `sellers` parameter at all; the raw dev log shows 0 `moduleType`
+  and 0 `Internal server error` entries.
 
 ## Compliance notes
 
