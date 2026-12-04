@@ -2,41 +2,42 @@
 
 /* ==========================================================================
    shadcn/ui theme — Tailwind v4 CSS variables mapped onto the Basport
-   palette. These feed the src/components/ui/* primitives (button, badge,
-   alert, pagination, input, separator), which are server-rendered React:
-   no client: hydration anywhere, so Tailwind only generates the utility
-   classes those components reference. The hand-rolled Basport tokens in
-   the :root block below stay authoritative; this block only re-expresses
-   them under the shadcn names. --radius is intentionally NOT redefined:
-   the existing 2px token stays the source of truth for the radius scale.
+   monochrome palette. These feed the src/components/ui/* primitives
+   (button, badge, alert, pagination, input, separator), which are
+   server-rendered React: no client: hydration anywhere, so Tailwind only
+   generates the utility classes those components reference. The hand-rolled
+   Basport tokens in the :root block below stay authoritative; this block
+   only re-expresses them under the shadcn names. The sport-retail genre is
+   square: --radius is 0 and the whole shadcn radius scale collapses with it
+   (badge's rounded-4xl included) — no ui/*.tsx edits required.
    ========================================================================== */
 
 :root {
-  /* shadcn semantic colors, mapped to Basport:
-     background/foreground → white paper + ink; primary (CTA fills, AA with
-     white) → --accent-deep #194da7; accent (decorative blue) → #2a9cd9;
-     secondary/muted → the cool washes; border/input → --rule; ring →
-     decorative accent blue; destructive → a cool red that passes AA with
-     white text. */
+  /* shadcn semantic colors, monochrome-first:
+     background/foreground → white canvas + near-black ink; primary (CTA
+     fills) → near-black ink with white text; secondary/muted/accent →
+     light neutral gray hover surfaces; border/input → neutral hairline;
+     ring → the interactive deep blue (#194da7, AA with white) reserved
+     for focus; destructive keeps the error red. */
   --background: #ffffff;
-  --foreground: #0b0f14;
-  --card: #f5f7fa;
-  --card-foreground: #0b0f14;
+  --foreground: #0a0a0a;
+  --card: #f5f5f5;
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
-  --popover-foreground: #0b0f14;
-  --primary: #194da7;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
   --primary-foreground: #ffffff;
-  --secondary: #eef2f7;
-  --secondary-foreground: #0b0f14;
-  --muted: #eef2f7;
-  --muted-foreground: #454f59;
-  --accent: #2a9cd9;
-  --accent-foreground: #0b0f14;
+  --secondary: #f0f0f0;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f0f0f0;
+  --muted-foreground: #6b6b6b;
+  --accent: #ededed;
+  --accent-foreground: #0a0a0a;
   --destructive: #c92a2a;
   --destructive-foreground: #ffffff;
-  --border: #d8e0ea;
-  --input: #d8e0ea;
-  --ring: #2a9cd9;
+  --border: #e5e5e5;
+  --input: #e5e5e5;
+  --ring: #194da7;
 }
 
 @theme inline {
@@ -60,44 +61,46 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Radius scale derived from the existing 2px --radius token: shadcn
-     primitives use rounded-md/lg; with the sharp Basport geometry those
-     resolve to the same 2px, sm collapses to 0, xl gets +2px. */
-  --radius-sm: calc(var(--radius) - 2px);
+  /* Square geometry: every shadcn radius utility collapses to the 0px
+     --radius token. --radius-sm is guarded so it can never resolve
+     negative, and --radius-4xl (badge's rounded-4xl, a Tailwind default
+     of 2rem) is overridden so chips square up too. */
+  --radius-sm: max(0px, calc(var(--radius) - 2px));
   --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 2px);
+  --radius-xl: var(--radius);
+  --radius-4xl: var(--radius);
 }
 
 /* ==========================================================================
    Basport — design system
-   Aesthetic direction: "sport club clean". White surfaces (the Basport logo
-   sits on white), near-black ink, cool light-gray hairlines, and the brand
-   blues: #2a9cd9 (decorative — borders, washes, hovers) and #194da7 (fills
-   that must pass AA with white text — CTAs, selected chips, focus rings).
-   Light blue is never used for text on light surfaces (fails contrast).
-   Type: Archivo Black (display, sport energy) paired with Archivo (clean
-   grotesque body); IBM Plex Mono with tabular numerals carries every price
-   and label.
+   Aesthetic direction: "monochrome sport retail" (genre inspired by
+   adidas.com — inspiration only, no marks or stripes). White canvas,
+   near-black ink, light neutral grays, SQUARE edges everywhere, uppercase
+   display type: Archivo Black for the big statements, Archivo semibold for
+   headings, buttons, nav and kickers (the old mono kickers are retired
+   from the UI chrome). Color is rationed: the blue logo, the interactive
+   blues (#194da7 for links/focus fills that carry white text, #2a9cd9 for
+   borders/hover accents), the WhatsApp green CTA and the error red.
    ========================================================================== */
 
 :root {
-  /* Color */
+  /* Color — monochrome-first */
   --paper: #ffffff;
-  --paper-raised: #f5f7fa;
-  --wash: #eef2f7;
-  --ink: #0b0f14;
-  --ink-soft: #454f59;
-  --ink-faint: #64707d;
-  --rule: #d8e0ea;
-  --accent: #2a9cd9;
-  --accent-deep: #194da7;
-  --accent-wash: #e2f1fb;
+  --paper-raised: #f5f5f5;
+  --wash: #ececec; /* product image canvas */
+  --ink: #0a0a0a;
+  --ink-soft: #4a4a4a;
+  --ink-faint: #6b6b6b;
+  --rule: #e5e5e5;
+  --accent: #2a9cd9; /* blue: borders/hover accents */
+  --accent-deep: #194da7; /* blue: links + focus rings (AA with white) */
+  --accent-wash: #ededed; /* neutral wash (selection, press states) */
 
   /* Type */
   --font-display: 'Archivo Black', 'Archivo', 'Helvetica Neue', Helvetica, sans-serif;
   --font-body: 'Archivo', 'Helvetica Neue', Helvetica, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+  --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace; /* legacy; UI chrome no longer uses it */
 
   --text-xs: clamp(0.66rem, 0.63rem + 0.16vw, 0.72rem);
   --text-sm: clamp(0.8rem, 0.78rem + 0.11vw, 0.87rem);
@@ -111,7 +114,7 @@
   --leading-snug: 1.25;
   --leading-body: 1.65;
 
-  /* Space & shape */
+  /* Space & shape — square geometry, generous whitespace */
   --space-2: 0.6rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
@@ -119,8 +122,7 @@
   --space-6: 4rem;
   --container: 72rem;
   --gutter: clamp(1rem, 0.5rem + 2.5vw, 2.5rem);
-  --radius: 2px;
-  --shadow-card: 0 1px 0 rgba(11, 15, 20, 0.05), 0 12px 24px -20px rgba(11, 15, 20, 0.55);
+  --radius: 0px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -212,18 +214,25 @@ select {
   padding-inline: var(--gutter);
 }
 
+/* Kickers/headings print in Archivo semibold uppercase — the classifieds
+   mono vibe is gone. */
 .kicker {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-weight: 600;
   font-size: var(--text-xs);
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.06em;
   color: var(--ink-soft);
 }
 
 .section-title {
   font-size: var(--text-xl);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
 }
 
+/* Rectangular monochrome buttons: primary = ink fill / white text,
+   secondary = white fill / ink 1px border. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -231,10 +240,11 @@ select {
   gap: 0.5rem;
   min-height: 44px;
   padding: 0.55rem 1.15rem;
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-weight: 600;
   font-size: var(--text-sm);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-decoration: none;
   border: 1px solid var(--ink);
   border-radius: var(--radius);
@@ -252,7 +262,7 @@ select {
 }
 
 .btn--ghost {
-  background: transparent;
+  background: var(--paper);
   color: var(--ink);
 }
 
@@ -263,12 +273,13 @@ select {
 
 @media (hover: hover) and (pointer: fine) {
   .btn--primary:hover {
-    background: var(--accent-deep);
-    border-color: var(--accent-deep);
+    background: #333333;
+    border-color: #333333;
   }
 
   .btn--ghost:hover {
-    background: var(--wash);
+    background: var(--ink);
+    color: var(--paper);
   }
 }
 
@@ -280,8 +291,11 @@ select {
   background: var(--ink);
   color: var(--paper);
   padding: 0.6rem 1rem;
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-weight: 600;
   font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   text-decoration: none;
 }
 

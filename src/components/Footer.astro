@@ -1,13 +1,13 @@
 ---
-// Colophon: the fine print, printed black like the logo's wordmark. Text-only
-// by hard rule — no link here may navigate the customer to eBay or any
-// external page.
+// Colophon: the fine print, printed black like the sport-retail genre.
+// Black ground, white text, neutral gray tints — text-only by hard rule,
+// no link here may navigate the customer to eBay or any external page.
 const year = new Date().getFullYear();
 ---
 
 <footer class="colophon">
   <div class="colophon-inner">
-    <p class="colophon-brand">Basport<span class="brand-dot">.</span></p>
+    <p class="colophon-brand">Basport.</p>
     <p class="colophon-line">
       Publicaciones en vivo del marketplace de eBay: precios, tallas y colores,
       todo dentro de este sitio.
@@ -22,9 +22,6 @@ const year = new Date().getFullYear();
 <style>
   .colophon {
     margin-top: var(--space-6);
-    border-top: 4px solid var(--accent);
-    /* Black ground matching the logo's white-on-black wordmark; the footer
-       tints below are dark-surface-only literals, keyed to the ink token. */
     background: var(--ink);
     color: var(--paper);
     /* Pad away from the home indicator / gesture bar. */
@@ -41,24 +38,22 @@ const year = new Date().getFullYear();
     margin-bottom: 0.55rem;
     font-family: var(--font-display);
     font-size: var(--text-lg);
+    text-transform: uppercase;
   }
 
   .colophon-line {
     margin-bottom: 0.4rem;
     max-width: 44rem;
     font-size: var(--text-sm);
-    color: #b9c6d2;
+    /* Dark-surface-only neutrals (no blue tints in the footer). */
+    color: #a3a3a3;
   }
 
   .colophon-fine {
-    font-family: var(--font-mono);
+    font-weight: 500;
     font-size: var(--text-xs);
     text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #8fa0b0;
-  }
-
-  .brand-dot {
-    color: var(--accent);
+    letter-spacing: 0.05em;
+    color: #8f8f8f;
   }
 </style>
