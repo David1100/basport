@@ -1,0 +1,16 @@
+# build output
+dist/
+.astro/
+
+# dependencies
+node_modules/
+
+# secrets — never commit real credentials
+.env
+.env.*
+!.env.example
+
+# logs & OS noise
+npm-debug.log*
+yarn-error.log
+.DS_Store

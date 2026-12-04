@@ -1,0 +1,49 @@
+# Feature: eBay Marketplace Storefront (Astro SPA)
+
+## Objective
+A virtual storefront showing live eBay marketplace products (Browse API), built with Astro, component-oriented, SPA-style navigation via ClientRouter over real routed pages, with eBay credentials held only server-side.
+
+## Problem
+User wants a virtual store that pulls products from eBay. Credentials must never be exposed to the browser. Navigation must feel like an SPA but keep real pages (router pages).
+
+## Why
+User chose the "marketplace vitrina" variant (Browse API, OAuth client credentials) over seller-listings sync. Production or sandbox is configurable via env.
+
+## Scope (authorized)
+- Astro 5 project: static output + @astrojs/node adapter; `prerender = false` on dynamic pages only.
+- SPA navigation via `<ClientRouter />` in the shared layout (site-wide client-side navigation).
+- Pages: `/` (home: hero + SearchBar + category links), `/search` (on-demand, server-rendered results + pagination links), `/item/[id]` (on-demand detail).
+- Server-side data fetching in page frontmatter via `src/lib/ebay.ts` (no /api endpoints needed: Astro pages ARE the server; secrets never client-side).
+- Components: Layout(+ClientRouter), Header, SearchBar (plain GET form), ProductCard, ProductGrid, Pagination, StatusMessage, Footer.
+- `src/lib/ebay.ts`: injectable deps (fetchFn/nowFn) for tests; OAuth token cache honoring expires_in with early refresh; searchItems(); getItem(); summary→view-model mapping.
+- vitest unit tests for the lib (TDD RED→GREEN).
+- `.env.example` (EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_MARKETPLACE_ID=EBAY_US, EBAY_ENV=production|sandbox); `.env` gitignored; graceful StatusMessage when creds missing.
+- README with setup and env table.
+
+## Constraints
+- No checkout flow: outbound link to `itemWebUrl` only (eBay compliance).
+- Marketplace default EBAY_US, configurable; sandbox via EBAY_ENV.
+- English UI copy; Windows + Node 24 + npm 11; git repo initialized on branch `feat/ebay-store`.
+- No AI attribution in commits; conventional commits.
+
+## Tasks
+- [x] T1 scaffold: package.json, astro.config.mjs (node adapter, output static), tsconfig (strict), .gitignore, .env.example; git init + branch feat/ebay-store; npm install
+- [ ] T2 lib + tests: src/lib/ebay.ts with vitest tests — write tests first, observe RED, implement GREEN (token cache expiry, request building, search params, summary mapping)
+- [ ] T3 Layout + design system: src/layouts/Layout.astro with <ClientRouter />, src/styles/global.css tokens, fonts, distinctive aesthetic (frontend-design skill)
+- [ ] T4 Components: Header, SearchBar, ProductCard, ProductGrid, Pagination, StatusMessage, Footer
+- [ ] T5 Pages: index.astro (static), search.astro (prerender=false), item/[id].astro (prerender=false)
+- [ ] T6 README + env docs
+- [ ] T7 verification: npx vitest run, npm run build, dev smoke (/, /search?q= without creds → graceful error)
+
+## Route / trigger evidence
+- Substantial (>2 non-trivial files) → delegated direct: one writer worker (subagent).
+- Test-first applies to src/lib/ebay.ts (vitest RED→GREEN); markup pages have no runnable RED → structural checks (build + dev smoke).
+- Delivery strategy: single-pr (fresh repo, one feature branch, PR creation remains the user's decision).
+- Forecast authored lines: ~600 (above the ~400 heuristic; noted, single-pr chosen — no artificial splitting).
+
+## Progress / verification evidence
+- Feature doc created before first source write. Route: delegated direct (writer trigger fired: 2+ non-trivial files).
+- T1 scaffold — DONE. git init + `git checkout -b feat/ebay-store` ok (branch created). Files: package.json (name the-daily-lot, scripts dev/build/preview/test), astro.config.mjs (output: 'static' + @astrojs/node standalone), tsconfig.json (extends astro/tsconfigs/strict), vitest.config.ts, .gitignore (.env ignored, .env.example kept), .env.example (EBAY_CLIENT_ID/SECRET empty, EBAY_MARKETPLACE_ID=EBAY_US, EBAY_ENV=production). Evidence: `npm install astro@^5.18.2 @astrojs/node@^9.5.5` → added 395 packages; `npm install -D vitest@^5.1.2` → added 17 packages (vitest 5.1.2, engines allow Node ^24 — running Node v24.2.0, npm 11.3.0); `npx astro --version` → astro v5.18.2. Commit: (recorded at next doc update)
+
+## Next step
+T2 lib + tests (tests FIRST → RED → GREEN)

@@ -1,0 +1,21 @@
+{
+  "name": "the-daily-lot",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A classifieds-broadsheet storefront over the eBay Browse API, built with Astro 5.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "vitest run",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/node": "^9.5.5",
+    "astro": "^5.18.2"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
