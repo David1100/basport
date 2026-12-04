@@ -1,58 +1,89 @@
 ---
-// Front page — fully prerendered (static). No eBay call happens here: the
-// hero carries the SearchBar, the CTAs and the preset chips, all plain
-// links/forms. Sport-retail genre: white canvas, uppercase Archivo Black
-// statement, square monochrome chips.
+export const prerender = false;
+
+// Front page = the LIVE CATALOG. The hero portada is gone: the black
+// announcement bar plus the masthead carry the brand, and the page is a
+// product-forward list of live listings.
+//
+// This page renders on demand (like /search), so the frontmatter runs on the
+// Node server for every request and the eBay credentials never reach the
+// browser. Any failure lands in a StatusMessage — never a stack trace.
 import Layout from '../layouts/Layout.astro';
 import SearchBar from '../components/SearchBar.astro';
-import { allowedSellers } from '../lib/ebay';
+import ProductGrid from '../components/ProductGrid.astro';
+import StatusMessage from '../components/StatusMessage.astro';
+import { allowedSellers, explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
 
-// Preset chips show es-CO labels but keep English queries — the sellers'
-// listings and eBay's relevance are English, so the search terms stay as the
-// marketplace wrote them.
-const presets = [
-  { label: 'Tenis', q: 'sneakers' },
-  { label: 'Botas', q: 'boots' },
-  { label: 'Zapatos formales', q: 'dress shoes' },
-  { label: 'Ediciones limitadas', q: 'limited edition' },
-] as const;
-const presetLinks = presets.map((preset) => ({
-  label: preset.label,
-  href: `/search?q=${encodeURIComponent(preset.q)}`,
-}));
+const CATALOG_LIMIT = 24;
 
-// Seller store chips derive from the server-side EBAY_SELLERS allowlist, read
-// at build time on this static page. No allowlist configured → no strip, and
-// /search behaves exactly as before (whole marketplace).
-const sellerStores = allowedSellers().map((seller) => ({
+// EBAY_DEFAULT_QUERY decides what the home catalog shows. It is read from
+// the server environment: import.meta.env carries the build/dev value and
+// process.env the runtime one (same dual read src/lib/ebay.ts uses), so the
+// operator can change it without a rebuild on a deployed Node server.
+// Unset or blank → "sneakers".
+function readDefaultQuery(): string {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+  const fromMeta = metaEnv?.['EBAY_DEFAULT_QUERY'];
+  const fromProcess =
+    typeof process !== 'undefined' ? process.env?.['EBAY_DEFAULT_QUERY'] : undefined;
+  const raw =
+    typeof fromMeta === 'string' && fromMeta.trim().length > 0
+      ? fromMeta
+      : typeof fromProcess === 'string'
+        ? fromProcess
+        : '';
+  return raw.trim() || 'sneakers';
+}
+
+const defaultQuery = readDefaultQuery();
+
+// Seller scope: EBAY_SELLERS configures the allowlist and the home catalog
+// honours it exactly like /search does. No allowlist configured → the whole
+// marketplace (the canonical values are the only ones ever sent upstream).
+const sellerAllowlist = allowedSellers();
+const activeSellers = sellerAllowlist.length > 0 ? sellerAllowlist : [];
+
+let result: SearchResult | null = null;
+let failure: { title: string; detail: string } | null = null;
+
+try {
+  result = await getSearchPage({
+    q: defaultQuery,
+    limit: CATALOG_LIMIT,
+    offset: 0,
+    sellers: activeSellers,
+  });
+} catch (err) {
+  failure = explainEbayError(err);
+}
+
+// Store chips: one per allowed seller, each drilling into /search with the
+// canonical selection (never raw URL input).
+const sellerStores = sellerAllowlist.map((seller) => ({
   label: seller,
-  href: `/search?q=${encodeURIComponent('sneakers')}&sellers=${encodeURIComponent(seller)}`,
+  href: `/search?q=${encodeURIComponent(defaultQuery)}&sellers=${encodeURIComponent(seller)}`,
 }));
+
+// "Ver todo el catálogo" keeps the seller selection threaded.
+const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
+  sellerAllowlist.length > 0
+    ? `&sellers=${encodeURIComponent(sellerAllowlist.join(','))}`
+    : ''
+}`;
 ---
 
-<Layout title="Tienda deportiva · Basport">
-  <section class="container hero">
-    <p class="kicker hero-kicker rise" style="--i:0">Temporada en curso · Publicaciones en vivo</p>
-    <h1 class="hero-title rise" style="--i:1">
-      El juego de las zapatillas,<br />
-      en vivo y a tu talla.
-    </h1>
-    <div class="hero-search rise" style="--i:2">
-      <SearchBar q="" size="hero" />
+<Layout title="Catálogo · Basport">
+  <section class="container catalog-head rise" style="--i:0">
+    <p class="kicker">Catálogo Basport</p>
+    <h1 class="catalog-title">Tenis originales de las tiendas oficiales</h1>
+    <div class="catalog-search">
+      <SearchBar q="" size="compact" id="home-catalog-input" />
     </div>
-    <div class="hero-ctas rise" style="--i:3">
-      <a class="btn btn--primary" href="/search?q=sneakers">Explorar el catálogo</a>
-      <a class="btn btn--ghost" href="#tiendas">Ver tiendas</a>
-    </div>
-    <p class="hero-presets rise" style="--i:4">
-      <span class="hero-presets-label">Empieza por una búsqueda:</span>
-      {presetLinks.map((preset) => <a href={preset.href}>{preset.label}</a>)}
-    </p>
   </section>
 
   {
     sellerStores.length > 0 && (
-      <section class="container seller-stores rise" style="--i:5" aria-labelledby="seller-stores-title" id="tiendas">
+      <section class="container seller-stores rise" style="--i:1" aria-labelledby="seller-stores-title" id="tiendas">
         <p class="kicker" id="seller-stores-title">Tiendas</p>
         <ul class="seller-stores-chips">
           {sellerStores.map((store) => (
@@ -65,108 +96,90 @@ const sellerStores = allowedSellers().map((seller) => ({
     )
   }
 
-  <section class="container home-columns rise" style="--i:6">
-    <div class="home-column">
-      <p class="home-column-index">01</p>
-      <h2 class="section-title">Busca el catálogo</h2>
-      <p class="home-column-copy">
-        Cada búsqueda corre contra la API de eBay en nuestro servidor. Tus claves se quedan en el
-        vestuario — el navegador jamás las ve.
-      </p>
-    </div>
-    <div class="home-column">
-      <p class="home-column-index">02</p>
-      <h2 class="section-title">Lee la ficha</h2>
-      <p class="home-column-copy">
-        Cada producto abre en su propia página: la foto grande, el precio en negro, la talla, la
-        condición, el vendedor y la letra chica en texto legible.
-      </p>
-    </div>
-    <div class="home-column">
-      <p class="home-column-index">03</p>
-      <h2 class="section-title">Pide por WhatsApp</h2>
-      <p class="home-column-copy">
-        Sin enlaces a eBay: tallas, precios y detalles se consultan aquí mismo. Cuando va el
-        pedido, se arma por WhatsApp con la talla y el color ya anotados.
-      </p>
-    </div>
+  <section class="container catalog-body">
+    {
+      failure && (
+        <StatusMessage tone="error" title="No pudimos traer el catálogo del marketplace.">
+          <p class="status-english" lang="en">{failure.title}</p>
+          <p class="status-english" lang="en">{failure.detail}</p>
+        </StatusMessage>
+      )
+    }
+
+    {
+      result && result.items.length === 0 && result.total === 0 && (
+        <StatusMessage
+          tone="info"
+          title={`No hay resultados para “${defaultQuery}”.`}
+          detail="Revisa la ortografía o prueba con un término más amplio."
+        />
+      )
+    }
+
+    {
+      result && result.items.length > 0 && (
+        <>
+          <p class="results-line">
+            <strong class="results-total">{result.total.toLocaleString('es-CO')}</strong>
+            {result.total === 1 ? ' resultado' : ' resultados'} · mostrando
+            {1}–
+            {Math.min(result.items.length, result.total).toLocaleString('es-CO')}
+          </p>
+          <ProductGrid items={result.items} />
+        </>
+      )
+    }
+  </section>
+
+  <section class="container catalog-cta rise" style="--i:2">
+    <a class="btn btn--primary" href={catalogHref}>Ver todo el catálogo</a>
+    <p class="catalog-cta-note">
+      ¿No ves lo que buscas? Usa el buscador para revisar todo el catálogo por marca, modelo o
+      talla.
+    </p>
   </section>
 </Layout>
 
 <style>
-  .hero {
-    text-align: left;
-    padding-top: var(--space-5);
+  .catalog-head {
     padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--rule);
   }
 
-  .hero-title {
-    margin-top: 0.8rem;
-    font-size: var(--text-3xl);
+  .catalog-title {
+    margin-top: 0.4rem;
+    font-size: var(--text-2xl);
     text-transform: uppercase;
   }
 
-  .hero-search {
+  .catalog-search {
     display: flex;
     justify-content: flex-start;
-    margin-top: var(--space-4);
-  }
-
-  .hero-ctas {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
     margin-top: var(--space-3);
   }
 
-  .hero-presets {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-    margin-top: var(--space-3);
+  .catalog-search :global(.searchbar) {
+    max-width: 34rem;
   }
 
-  .hero-presets-label {
-    font-weight: 600;
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--ink-faint);
-    margin-right: 0.2rem;
+  .catalog-body {
+    margin-top: var(--space-5);
   }
 
-  /* Square monochrome chips with a hover invert. */
-  .hero-presets a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0.4rem 1rem;
-    font-weight: 600;
+  .results-line {
+    margin-bottom: var(--space-3);
     font-size: var(--text-sm);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    text-decoration: none;
-    color: var(--ink);
-    background: var(--paper);
-    border: 1px solid var(--ink);
-    border-radius: var(--radius);
-    transition:
-      background-color 120ms,
-      color 120ms,
-      transform 120ms var(--ease-out);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
   }
 
-  .hero-presets a:active {
-    transform: scale(0.98);
+  .results-total {
+    color: var(--ink);
+    font-weight: 700;
   }
 
   .seller-stores {
-    margin-top: var(--space-6);
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--rule);
-    /* Room for the in-page anchor so it never hides under the viewport top. */
-    scroll-margin-top: 1.5rem;
+    margin-top: var(--space-4);
   }
 
   .seller-stores-chips {
@@ -201,39 +214,32 @@ const sellerStores = allowedSellers().map((seller) => ({
     transform: scale(0.98);
   }
 
-  .home-columns {
+  .catalog-cta {
     margin-top: var(--space-6);
     padding-top: var(--space-4);
     border-top: 1px solid var(--rule);
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-    gap: var(--space-4);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
   }
 
-  .home-column-index {
-    font-weight: 600;
+  .catalog-cta-note {
     font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
+    color: var(--ink-faint);
+    max-width: 28rem;
+  }
+
+  /* eBay/provider error strings stay verbatim in English (they quote exact
+     API failures); the Spanish copy around them carries the message. */
+  .status-english {
+    margin-top: 0.35rem;
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
     color: var(--ink-faint);
   }
 
-  .home-column .section-title {
-    margin-top: 0.2rem;
-  }
-
-  .home-column-copy {
-    margin-top: 0.5rem;
-    font-size: var(--text-sm);
-    color: var(--ink-soft);
-    max-width: 22rem;
-  }
-
   @media (hover: hover) and (pointer: fine) {
-    .hero-presets a:hover {
-      background: var(--ink);
-      color: var(--paper);
-    }
-
     .seller-chip:hover {
       background: var(--ink);
       color: var(--paper);
