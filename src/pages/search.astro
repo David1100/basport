@@ -136,6 +136,7 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   .page-title {
     margin: 0.4rem 0 var(--space-3);
     font-size: var(--text-2xl);
+    text-transform: uppercase;
   }
 
   .page-head-search :global(.searchbar) {
@@ -170,7 +171,6 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
      API failures); the Spanish copy around them carries the message. */
   .status-english {
     margin-top: 0.35rem;
-    font-family: var(--font-mono);
     font-size: var(--text-xs);
     letter-spacing: 0.02em;
     color: var(--ink-faint);

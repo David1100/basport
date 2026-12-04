@@ -1,6 +1,8 @@
 ---
 // Front page — fully prerendered (static). No eBay call happens here: the
-// hero carries the SearchBar and preset classifieds, all plain links/forms.
+// hero carries the SearchBar, the CTAs and the preset chips, all plain
+// links/forms. Sport-retail genre: white canvas, uppercase Archivo Black
+// statement, square monochrome chips.
 import Layout from '../layouts/Layout.astro';
 import SearchBar from '../components/SearchBar.astro';
 import { allowedSellers } from '../lib/ebay';
@@ -33,27 +35,24 @@ const sellerStores = allowedSellers().map((seller) => ({
     <p class="kicker hero-kicker rise" style="--i:0">Temporada en curso · Publicaciones en vivo</p>
     <h1 class="hero-title rise" style="--i:1">
       El juego de las zapatillas,<br />
-      <em>en vivo y a tu talla.</em>
+      en vivo y a tu talla.
     </h1>
     <div class="hero-search rise" style="--i:2">
       <SearchBar q="" size="hero" />
     </div>
-    <p class="hero-presets rise" style="--i:3">
+    <div class="hero-ctas rise" style="--i:3">
+      <a class="btn btn--primary" href="/search?q=sneakers">Explorar el catálogo</a>
+      <a class="btn btn--ghost" href="#tiendas">Ver tiendas</a>
+    </div>
+    <p class="hero-presets rise" style="--i:4">
       <span class="hero-presets-label">Empieza por una búsqueda:</span>
-      {presetLinks.map((preset, i) => (
-        <>
-          <a href={preset.href}>{preset.label}</a>
-          {i < presetLinks.length - 1 && (
-            <span class="hero-presets-sep" aria-hidden="true"> · </span>
-          )}
-        </>
-      ))}
+      {presetLinks.map((preset) => <a href={preset.href}>{preset.label}</a>)}
     </p>
   </section>
 
   {
     sellerStores.length > 0 && (
-      <section class="container seller-stores rise" style="--i:4" aria-labelledby="seller-stores-title">
+      <section class="container seller-stores rise" style="--i:5" aria-labelledby="seller-stores-title" id="tiendas">
         <p class="kicker" id="seller-stores-title">Tiendas</p>
         <ul class="seller-stores-chips">
           {sellerStores.map((store) => (
@@ -66,7 +65,7 @@ const sellerStores = allowedSellers().map((seller) => ({
     )
   }
 
-  <section class="container home-columns rise" style="--i:5">
+  <section class="container home-columns rise" style="--i:6">
     <div class="home-column">
       <p class="home-column-index">01</p>
       <h2 class="section-title">Busca el catálogo</h2>
@@ -79,8 +78,8 @@ const sellerStores = allowedSellers().map((seller) => ({
       <p class="home-column-index">02</p>
       <h2 class="section-title">Lee la ficha</h2>
       <p class="home-column-copy">
-        Cada producto abre en su propia página: la foto grande, el precio en cifras tabulares, la
-        talla, la condición, el vendedor y la letra chica en texto legible.
+        Cada producto abre en su propia página: la foto grande, el precio en negro, la talla, la
+        condición, el vendedor y la letra chica en texto legible.
       </p>
     </div>
     <div class="home-column">
@@ -96,59 +95,78 @@ const sellerStores = allowedSellers().map((seller) => ({
 
 <style>
   .hero {
-    text-align: center;
+    text-align: left;
     padding-top: var(--space-5);
     padding-bottom: var(--space-4);
-    /* Light-blue brand wash fading into the white page — no grain. */
-    background: linear-gradient(180deg, var(--accent-wash) 0%, rgba(255, 255, 255, 0) 78%);
   }
 
   .hero-title {
     margin-top: 0.8rem;
     font-size: var(--text-3xl);
-  }
-
-  .hero-title em {
-    font-style: normal;
-    color: var(--accent-deep);
+    text-transform: uppercase;
   }
 
   .hero-search {
     display: flex;
-    justify-content: center;
+    justify-content: flex-start;
     margin-top: var(--space-4);
   }
 
-  .hero-presets {
+  .hero-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     margin-top: var(--space-3);
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
+  }
+
+  .hero-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: var(--space-3);
   }
 
   .hero-presets-label {
-    margin-right: 0.6rem;
+    font-weight: 600;
     font-size: var(--text-xs);
     text-transform: uppercase;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.06em;
     color: var(--ink-faint);
+    margin-right: 0.2rem;
   }
 
+  /* Square monochrome chips with a hover invert. */
   .hero-presets a {
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
-    transition: color 120ms, text-decoration-color 120ms;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.4rem 1rem;
+    font-weight: 600;
+    font-size: var(--text-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+    transition:
+      background-color 120ms,
+      color 120ms,
+      transform 120ms var(--ease-out);
   }
 
-  .hero-presets-sep {
-    color: var(--ink-faint);
+  .hero-presets a:active {
+    transform: scale(0.98);
   }
 
   .seller-stores {
     margin-top: var(--space-6);
     padding-top: var(--space-4);
     border-top: 1px solid var(--rule);
+    /* Room for the in-page anchor so it never hides under the viewport top. */
+    scroll-margin-top: 1.5rem;
   }
 
   .seller-stores-chips {
@@ -165,20 +183,22 @@ const sellerStores = allowedSellers().map((seller) => ({
     align-items: center;
     min-height: 44px;
     padding: 0.4rem 1rem;
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-sm);
+    letter-spacing: 0.02em;
     text-decoration: none;
     color: var(--ink);
-    background: var(--paper-raised);
-    border: 1px solid var(--rule);
+    background: var(--paper);
+    border: 1px solid var(--ink);
     border-radius: var(--radius);
-    transition: color 120ms, border-color 120ms, background-color 120ms,
+    transition:
+      background-color 120ms,
+      color 120ms,
       transform 120ms var(--ease-out);
   }
 
   .seller-chip:active {
     transform: scale(0.98);
-    background: var(--accent-wash);
   }
 
   .home-columns {
@@ -191,8 +211,9 @@ const sellerStores = allowedSellers().map((seller) => ({
   }
 
   .home-column-index {
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-faint);
   }
 
@@ -209,13 +230,13 @@ const sellerStores = allowedSellers().map((seller) => ({
 
   @media (hover: hover) and (pointer: fine) {
     .hero-presets a:hover {
-      color: var(--accent-deep);
-      text-decoration-color: var(--accent);
+      background: var(--ink);
+      color: var(--paper);
     }
 
     .seller-chip:hover {
-      color: var(--accent);
-      border-color: var(--accent);
+      background: var(--ink);
+      color: var(--paper);
     }
   }
 </style>

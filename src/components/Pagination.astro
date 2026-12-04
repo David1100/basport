@@ -128,7 +128,7 @@ numbers.forEach((page, i) => {
     gap: 0.4rem;
   }
 
-  /* 44px tap targets, mono numerals, hairline borders on the raised wash. */
+  /* 44px tap targets, Archivo numerals, hairline borders on white. */
   .pagination a[data-slot='pagination-link'],
   .pagination-step--off {
     display: inline-flex;
@@ -136,13 +136,13 @@ numbers.forEach((page, i) => {
     justify-content: center;
     min-height: 44px;
     min-width: 44px;
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
     color: var(--ink-soft);
     border: 1px solid var(--rule);
-    background: var(--paper-raised);
+    background: var(--paper);
     border-radius: var(--radius);
     padding-inline: 0.55rem;
     box-shadow: none;
@@ -171,14 +171,14 @@ numbers.forEach((page, i) => {
   }
 
   .pagination a[data-slot='pagination-link']:active {
-    background: var(--accent-wash);
+    background: var(--wash);
   }
 
   @media (hover: hover) and (pointer: fine) {
     .pagination a[data-slot='pagination-link']:hover {
       color: var(--accent-deep);
       border-color: var(--accent);
-      background: var(--paper-raised);
+      background: var(--paper);
     }
   }
 </style>

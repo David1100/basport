@@ -1,10 +1,14 @@
 # Basport — eBay Marketplace Storefront
 
 **Basport** ("Buenos Aires Sport") is a virtual storefront over the eBay
-Browse API: white surfaces, near-black ink, the brand blues (#2A9CD9 for
-decorative accents, #194DA7 for fills that must pass AA with white text),
-Archivo Black display type and tabular numerals for every price. Built with
-Astro 5 as a real multi-page site that *navigates* like an SPA.
+Browse API with a monochrome sport-retail design (a genre inspired by
+adidas.com — no marks or stripes of its own): white canvas, near-black ink,
+square edges everywhere, uppercase Archivo type for headlines, nav, buttons
+and kickers, borderless product cards on a light-gray image canvas. Color is
+rationed to the blue logo, the interactive blues (#194DA7 for links/focus
+fills that carry white text, #2A9CD9 for borders/hover accents), the
+WhatsApp green CTA and the error red. Built with Astro 5 as a real
+multi-page site that *navigates* like an SPA.
 
 ## How it works
 
@@ -75,7 +79,7 @@ Astro 5 as a real multi-page site that *navigates* like an SPA.
 | UI components [shadcn/ui](https://ui.shadcn.com) (base-nova: button, badge, alert, pagination, input, separator) — React components rendered server-side into the `.astro` templates via `@astrojs/react`, **zero hydration** (no `client:` directives anywhere) |
 | Styling      [Tailwind CSS v4](https://tailwindcss.com) via `@tailwindcss/vite` for the shadcn primitives + the hand-rolled token system in `src/styles/global.css` (Basport palette mapped onto the shadcn theme variables) |
 | Tests        [Vitest](https://vitest.dev) — TDD RED→GREEN for `src/lib/ebay.ts`, `src/lib/size.ts`, `src/lib/variations.ts`, `src/lib/whatsapp.ts` |
-| Fonts        Google Fonts: Archivo Black (display), Archivo (body), IBM Plex Mono (prices/labels) |
+| Fonts        Google Fonts: Archivo Black (display) + Archivo (body, buttons, labels, prices) |
 | Client JS    None beyond Astro's ClientRouter runtime                      |
 
 ## Quick start

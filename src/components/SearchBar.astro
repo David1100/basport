@@ -47,20 +47,18 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
   .searchbar-label {
     display: block;
     margin-bottom: 0.45rem;
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-xs);
     text-transform: uppercase;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.06em;
     color: var(--ink-soft);
   }
 
   .searchbar-row {
     display: flex;
-    background: var(--paper-raised);
+    background: var(--paper);
     border: 1px solid var(--ink);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-card);
-    transition: box-shadow 150ms var(--ease-out);
   }
 
   .searchbar-row:focus-within {
@@ -86,7 +84,6 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 
   :global(.searchbar-row [data-slot='input']::placeholder) {
     color: var(--ink-faint);
-    font-family: var(--font-mono);
     font-style: normal;
   }
 
@@ -100,10 +97,10 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
     border: 0;
     border-radius: 0;
     padding: 0.75rem 1.25rem;
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-sm);
     text-transform: uppercase;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.04em;
     cursor: pointer;
   }
 </style>

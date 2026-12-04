@@ -97,13 +97,12 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     border-top: 1px solid var(--rule);
   }
 
-  /* Section heading printed as a mono kicker, like the classifieds labels. */
+  /* Section heading printed as an uppercase Archivo label. */
   .variations-kicker {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.05em;
     color: var(--ink-soft);
   }
 
@@ -116,16 +115,20 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     list-style: none;
   }
 
-  /* React-rendered shadcn Badge — :global() selectors. The spec-line
-     language stays: mono, tabular numerals, sharp 2px radius. Chips are
+  /* React-rendered shadcn Badge — :global() selectors. Monochrome square
+     chips: available = white with a hairline border, the current variation
+     = ink fill with white text, sold-out = gray + strike. Chips are
      content, so they stay selectable and get no tap-target minimum. */
   :global(.variation-chip) {
     height: auto;
     min-height: 1.65rem;
     padding: 0.25rem 0.7rem;
-    font-family: var(--font-mono);
+    font-weight: 500;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule);
     border-radius: var(--radius);
     max-width: 100%;
   }
@@ -138,10 +141,12 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     text-decoration-thickness: 1px;
   }
 
-  /* The variation the visitor is reading: accent ring over the deep-blue
-     fill (or over the outline when sold out — the strike survives). */
+  /* The variation the visitor is reading: ink fill, white text — the
+     strike still survives when the current option is also sold out. */
   :global(.variation-chip--current) {
     font-weight: 600;
-    box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--accent);
+    color: var(--paper);
+    background: var(--ink);
+    border-color: var(--ink);
   }
 </style>

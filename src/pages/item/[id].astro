@@ -224,7 +224,7 @@ const facts = item
 <style>
   .item-back {
     margin-top: var(--space-3);
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-sm);
   }
 
@@ -251,8 +251,6 @@ const facts = item
   .item-photo {
     margin: 0;
     background: var(--wash);
-    border: 1px solid var(--ink);
-    box-shadow: var(--shadow-card);
   }
 
   .item-photo img {
@@ -290,35 +288,30 @@ const facts = item
   }
 
   .item-price {
-    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-2xl);
     font-weight: 600;
-    /* Deep blue, not the light accent: light blue text on white fails AA. */
-    color: var(--accent-deep);
+    letter-spacing: -0.01em;
+    color: var(--ink);
   }
 
-  /* Size chip beside the price: mono, tabular numerals, ink outline on the
-     light wash — the deep accent stays reserved for the price itself. */
+  /* Size chip beside the price: square ink fill with white text. */
   .item-size-chip {
     display: inline-flex;
     align-items: center;
     padding: 0.2rem 0.65rem;
-    font-family: var(--font-mono);
     font-size: var(--text-sm);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--ink);
-    background: var(--wash);
-    border: 1px solid var(--ink);
+    color: var(--paper);
+    background: var(--ink);
     border-radius: var(--radius);
   }
 
   .item-price-range {
     margin-top: 0.6rem;
-    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-sm);
     color: var(--ink-soft);
@@ -328,7 +321,6 @@ const facts = item
      around them carries the message. */
   .status-english {
     margin-top: 0.35rem;
-    font-family: var(--font-mono);
     font-size: var(--text-xs);
     letter-spacing: 0.02em;
     color: var(--ink-faint);
@@ -349,10 +341,10 @@ const facts = item
   }
 
   .item-fact dt {
-    font-family: var(--font-mono);
+    font-weight: 600;
     font-size: var(--text-xs);
     text-transform: uppercase;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.06em;
     color: var(--ink-faint);
   }
 
