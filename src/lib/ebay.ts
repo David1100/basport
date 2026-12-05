@@ -15,6 +15,12 @@
  */
 
 import { extractSizeFromTitle, mapItemSize, type SizeView } from './size';
+import {
+  parseAspectDistributions,
+  sortItemsByPrice,
+  type AspectDistribution,
+  type SortOption,
+} from './filters';
 
 const OAUTH_SCOPE = 'https://api.ebay.com/oauth/api_scope';
 const TOKEN_PATH = '/identity/v1/oauth2/token';
@@ -73,6 +79,20 @@ export interface SearchOptions extends EbayOptions {
    * src/lib/sellers.ts). Empty/absent → no seller filter at all.
    */
   sellers?: string[];
+  /**
+   * A ready-made `aspect_filter` value, e.g.
+   * `categoryId:15709,US Shoe Size:{9.5}`. The category id is REQUIRED:
+   * without it eBay ignores the whole filter and silently returns the
+   * unfiltered total. The aspect filter is CASE-SENSITIVE, so the values
+   * must come from eBay's own refinement distribution.
+   */
+  aspectFilter?: string;
+  /**
+   * The eBay-side sort. Only `newlyListed` is ever sent upstream: eBay
+   * IGNORES `price_asc`/`price_desc` whenever a `filter` is present, so the
+   * price orders are applied server-side instead (see getSearchPageSorted).
+   */
+  sort?: 'newlyListed';
 }
 
 export interface PriceView {
@@ -109,6 +129,19 @@ export interface SearchItemView {
 export interface SearchResult {
   total: number;
   items: SearchItemView[];
+  /**
+   * How many items the server-side price sort actually ordered. Null when
+   * the order was delegated to eBay (relevance / newly listed) and no wide
+   * window was fetched. The page uses it to be honest about the cap: the
+   * price order covers this many results, not the whole catalogue.
+   */
+  sortedWindow?: number | null;
+  /**
+   * True when the requested page lies beyond the sorted window, so the
+   * page can say the order is capped instead of pretending to cover the
+   * whole catalogue.
+   */
+  windowExhausted?: boolean;
 }
 
 export interface AspectView {
@@ -262,7 +295,14 @@ function clampInt(
 
 export function buildSearchUrl(
   config: EbayEnvConfig,
-  query: { q: string; limit?: number; offset?: number; sellers?: string[] },
+  query: {
+    q: string;
+    limit?: number;
+    offset?: number;
+    sellers?: string[];
+    aspectFilter?: string;
+    sort?: 'newlyListed';
+  },
 ): string {
   const limit = clampInt(query.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(query.offset, 0, SEARCH_OFFSET_MAX, 0);
@@ -273,6 +313,13 @@ export function buildSearchUrl(
   // Callers only ever pass canonical allowlist usernames here.
   const sellers = (query.sellers ?? []).filter((name) => name.trim().length > 0);
   if (sellers.length > 0) url += `&filter=sellers:{${sellers.join('|')}}`;
+  // The aspect filter carries the category id and the aspect value; the
+  // braces and the colon stay raw for the same reason as the seller filter.
+  const aspectFilter = typeof query.aspectFilter === 'string' ? query.aspectFilter.trim() : '';
+  if (aspectFilter) url += `&aspect_filter=${encodeURIComponent(aspectFilter)}`;
+  // Only `newlyListed` is ever sent: eBay ignores the price sorts when a
+  // filter is present, so the price orders are applied server-side.
+  if (query.sort === 'newlyListed') url += '&sort=newlyListed';
   return url;
 }
 
@@ -543,13 +590,30 @@ export async function getSearchPage(options: SearchOptions): Promise<SearchResul
 
   const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
-  const url = buildSearchUrl(config, { q, limit, offset, sellers: options.sellers });
+  const url = buildSearchUrl(config, {
+    q,
+    limit,
+    offset,
+    sellers: options.sellers,
+    aspectFilter: options.aspectFilter,
+    sort: options.sort,
+  });
 
+  const payload = await requestSearch(url, config, d);
+  return mapSearchPayload(payload);
+}
+
+/** Issue the search request and turn an auth failure into a token reset. */
+async function requestSearch(
+  url: string,
+  config: EbayEnvConfig,
+  d: Deps,
+): Promise<unknown> {
   let payload: unknown;
   try {
     payload = await fetchJson(
       url,
-      { headers: searchHeaders(config, token) },
+      { headers: searchHeaders(config, await getToken(config, d)) },
       d,
       searchFailure,
     );
@@ -558,7 +622,11 @@ export async function getSearchPage(options: SearchOptions): Promise<SearchResul
     if (err instanceof EbayError && err.code === 'auth') invalidateToken(config);
     throw err;
   }
+  return payload;
+}
 
+/** Map a Browse search payload onto the view model. */
+function mapSearchPayload(payload: unknown): SearchResult {
   const rec = asRecord(payload);
   if (!rec) throw new EbayError('api', 'eBay search returned an unexpected payload.');
   const total =
@@ -568,6 +636,102 @@ export async function getSearchPage(options: SearchOptions): Promise<SearchResul
     .map(mapSummary)
     .filter((item): item is SearchItemView => item !== null);
   return { total, items };
+}
+
+/**
+ * The aspect refinement distributions of a scoped search — the values eBay
+ * itself reports for the current scope (brands, US shoe sizes, colors…).
+ *
+ * IMPORTANT: the Browse API answers a request that carries
+ * `fieldgroups=ASPECT_REFINEMENTS` with the refinement container INSTEAD
+ * of the item summaries, so this needs its own request. The refinements
+ * must also be fetched WITHOUT an aspect filter: with one, eBay reports a
+ * degenerate distribution (the filtered size shows a match count of zero).
+ */
+export async function getRefinements(
+  options: SearchOptions,
+): Promise<AspectDistribution[]> {
+  const q = typeof options.q === 'string' ? options.q.trim() : '';
+  if (!q) return [];
+
+  const config = resolveConfig(options);
+  const d = deps(options);
+  const url = buildSearchUrl(config, {
+    q,
+    limit: 1,
+    offset: 0,
+    sellers: options.sellers,
+  });
+  const urlWithGroups = `${url}&fieldgroups=ASPECT_REFINEMENTS`;
+
+  const payload = await requestSearch(urlWithGroups, config, d);
+  return parseAspectDistributions(payload);
+}
+
+/**
+ * How many items the server-side price sort covers. eBay caps a single
+ * page at 200 items and the sort has to fetch a WIDE window to have
+ * something to order, so the window is a deliberate trade-off: the price
+ * order is exact for the first N results, not for the whole catalogue.
+ */
+export const PRICE_SORT_WINDOW = 100;
+
+/**
+ * A page of results with the requested order applied.
+ *
+ * - `relevancia` and `nuevos` are delegated to eBay unchanged.
+ * - `precio_asc` / `precio_desc` are applied SERVER-SIDE: eBay IGNORES
+ *   `sort=price_asc|price_desc` whenever a `filter` is present (the seller
+ *   filter is ALWAYS present), so the price order is computed here over a
+ *   wide window and the requested page is the matching slice of the sorted
+ *   array. The result reports how many items the order actually covered
+ *   (`sortedWindow`) and whether the requested page fell outside it
+ *   (`windowExhausted`), so the page can be honest about the cap.
+ */
+export async function getSearchPageSorted(
+  options: SearchOptions & { sort?: SortOption },
+): Promise<SearchResult> {
+  const sort = options.sort ?? 'relevancia';
+  const q = typeof options.q === 'string' ? options.q.trim() : '';
+  if (!q) return { total: 0, items: [] };
+
+  if (sort !== 'precio_asc' && sort !== 'precio_desc') {
+    // Relevance and "newly listed" are eBay's own orders.
+    const result = await getSearchPage({
+      ...options,
+      sort: sort === 'nuevos' ? 'newlyListed' : undefined,
+    });
+    return { ...result, sortedWindow: null, windowExhausted: false };
+  }
+
+  const config = resolveConfig(options);
+  const d = deps(options);
+  const token = await getToken(config, d);
+
+  // Fetch a wide window, then order it here.
+  const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
+  const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
+  const windowSize = Math.min(PRICE_SORT_WINDOW, SEARCH_LIMIT_MAX);
+  const url = buildSearchUrl(config, {
+    q,
+    limit: windowSize,
+    offset: 0,
+    sellers: options.sellers,
+    aspectFilter: options.aspectFilter,
+  });
+
+  const payload = await requestSearch(url, config, d);
+  const { total, items } = mapSearchPayload(payload);
+
+  const sorted = sortItemsByPrice(items, sort === 'precio_asc' ? 'asc' : 'desc');
+  const page = sorted.slice(offset, offset + limit);
+  const windowExhausted = offset + limit > sorted.length && total > sorted.length;
+  return {
+    total,
+    items: page,
+    sortedWindow: sorted.length,
+    windowExhausted,
+  };
 }
 
 /** One item detail record, server-side. */

@@ -6,7 +6,9 @@ import {
   explainEbayError,
   formatPrice,
   getItem,
+  getRefinements,
   getSearchPage,
+  getSearchPageSorted,
   mapCondition,
   parseTokenResponse,
   stripHtml,
@@ -14,6 +16,7 @@ import {
   type FetchFn,
 } from '../src/lib/ebay';
 import { parseSellerSelection } from '../src/lib/sellers';
+import { sortItemsByPrice } from '../src/lib/filters';
 
 const CONFIG: EbayEnvConfig = {
   clientId: 'test-client',
@@ -537,14 +540,13 @@ describe('parseSellerSelection', () => {
     expect(parseSellerSelection('adidas, ADIDAS, adidas', ALLOWLIST)).toEqual(['adidas']);
   });
 
-  it('returns NO scope when the parameter is missing or blank (the "Otras tiendas" view)', () => {
-    // A missing `sellers` parameter means the whole marketplace, which is
-    // what the "Otras tiendas" chip links to. It is NOT the same as
-    // "the whole allowlist" — that only happens for an invalid selection.
-    expect(parseSellerSelection(null, ALLOWLIST)).toEqual([]);
-    expect(parseSellerSelection(undefined, ALLOWLIST)).toEqual([]);
-    expect(parseSellerSelection('', ALLOWLIST)).toEqual([]);
-    expect(parseSellerSelection('   ', ALLOWLIST)).toEqual([]);
+  it('returns the FULL allowlist when the parameter is missing or blank (the store is always scoped)', () => {
+    // The storefront is ALWAYS the three stores: a missing `sellers`
+    // parameter means the full allowlist, not the whole marketplace.
+    expect(parseSellerSelection(null, ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection(undefined, ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection('', ALLOWLIST)).toEqual(ALLOWLIST);
+    expect(parseSellerSelection('   ', ALLOWLIST)).toEqual(ALLOWLIST);
   });
 
   it('falls back to the full allowlist when the parameter is present but nothing in it is valid (injection attempt)', () => {
@@ -560,5 +562,292 @@ describe('parseSellerSelection', () => {
   it('returns an empty selection for an empty allowlist (no restriction configured)', () => {
     expect(parseSellerSelection('adidas', [])).toEqual([]);
     expect(parseSellerSelection(null, [])).toEqual([]);
+  });
+});
+
+describe('buildSearchUrl filter parameters', () => {
+  it('appends the aspect filter percent-encoded', () => {
+    expect(
+      buildSearchUrl(CONFIG, {
+        q: 'sneakers',
+        aspectFilter: 'categoryId:15709,US Shoe Size:{9.5}',
+      }),
+    ).toContain(
+      'aspect_filter=categoryId%3A15709%2CUS%20Shoe%20Size%3A%7B9.5%7D',
+    );
+  });
+
+  it('appends the eBay sort parameter when requested', () => {
+    expect(buildSearchUrl(CONFIG, { q: 'sneakers', sort: 'newlyListed' })).toContain(
+      'sort=newlyListed',
+    );
+  });
+
+  it('never sends a price sort to eBay (it is ignored when a filter is present)', () => {
+    // eBay silently ignores sort=price_asc|price_desc whenever a filter is
+    // present, so the price orders are applied server-side instead.
+    const url = buildSearchUrl(CONFIG, {
+      q: 'sneakers',
+      sellers: ['adidas_official'],
+      sort: 'price_asc',
+    });
+    expect(url).not.toContain('sort=');
+  });
+
+  it('sends no aspect filter and no sort when neither is requested', () => {
+    const url = buildSearchUrl(CONFIG, { q: 'sneakers' });
+    expect(url).not.toContain('aspect_filter=');
+    expect(url).not.toContain('sort=');
+  });
+});
+
+describe('getRefinements', () => {
+  const REFINEMENT_BODY = {
+    total: 13_186,
+    refinement: {
+      aspectDistributions: [
+        {
+          localizedAspectName: 'Brand',
+          aspectValueDistributions: [
+            { localizedAspectValue: 'adidas', matchCount: 20_528 },
+            { localizedAspectValue: 'PUMA', matchCount: 21_902 },
+          ],
+        },
+        {
+          localizedAspectName: 'US Shoe Size',
+          aspectValueDistributions: [{ localizedAspectValue: '9.5', matchCount: 3_178 }],
+        },
+      ],
+    },
+  };
+
+  it('asks for the aspect refinements of the scoped result', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: REFINEMENT_BODY }),
+      },
+    ]);
+    const distributions = await getRefinements({
+      q: 'sneakers',
+      sellers: ['adidas_official', 'reebok_official'],
+      clientId: 'refine-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('fieldgroups=ASPECT_REFINEMENTS');
+    expect(searchCall?.url).toContain('filter=sellers:{adidas_official|reebok_official}');
+    expect(distributions.map((d) => d.name)).toEqual(['Brand', 'US Shoe Size']);
+    expect(distributions[0]?.values[0]).toEqual({ value: 'adidas', count: 20_528 });
+  });
+
+  it('returns an empty array when the query is blank (no request at all)', async () => {
+    const { fn, calls } = fakeFetch([]);
+    expect(await getRefinements({ q: '  ', fetchFn: fn })).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('maps a 401 onto a typed auth error', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/'),
+        respond: () => ({ status: 401, body: {} }),
+      },
+    ]);
+    await expect(
+      getRefinements({
+        q: 'sneakers',
+        clientId: 'refine-auth',
+        clientSecret: 's',
+        fetchFn: fn,
+        nowFn: () => 1_000,
+      }),
+    ).rejects.toMatchObject({ code: 'auth' });
+  });
+});
+
+describe('getSearchPageSorted', () => {
+  const PRICED_BODY = {
+    total: 13_186,
+    itemSummaries: [
+      { itemId: 'v1|1|0', title: 'A', price: { value: '30.00', currency: 'USD' } },
+      { itemId: 'v1|2|0', title: 'B', price: { value: '10.00', currency: 'USD' } },
+      { itemId: 'v1|3|0', title: 'C', price: { value: '20.00', currency: 'USD' } },
+    ],
+  };
+
+  it('sorts by price ascending on the server and paginates the sorted slice', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      q: 'sneakers',
+      sellers: ['adidas_official'],
+      sort: 'precio_asc',
+      limit: 2,
+      offset: 0,
+      clientId: 'sort-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items.map((item) => item.id)).toEqual(['v1|2|0', 'v1|3|0']);
+    // The window is requested wide, not page-sized.
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('limit=100');
+  });
+
+  it('sorts by price descending and paginates the second page of the sorted slice', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      q: 'sneakers',
+      sort: 'precio_desc',
+      limit: 2,
+      offset: 2,
+      clientId: 'sort-desc-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    // Descending order is 30 → 20 → 10; the third slot is the 10.00 item.
+    expect(result.items.map((item) => item.id)).toEqual(['v1|2|0']);
+  });
+
+  it('reports how many items the sort actually ordered', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      q: 'sneakers',
+      sort: 'precio_asc',
+      clientId: 'sort-window-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.total).toBe(13_186);
+    // The fake answers with three items; the window reports what was
+    // actually ordered, and the cap is flagged because the catalogue is
+    // bigger than the window.
+    expect(result.sortedWindow).toBe(3);
+    expect(result.windowExhausted).toBe(true);
+  });
+
+  it('delegates the relevance order to eBay unchanged (no wide window)', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      q: 'sneakers',
+      sort: 'relevancia',
+      limit: 24,
+      clientId: 'sort-rel-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items.map((item) => item.id)).toEqual(['v1|1|0', 'v1|2|0', 'v1|3|0']);
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('limit=24');
+    expect(searchCall?.url).not.toContain('sort=');
+    expect(result.sortedWindow).toBeNull();
+  });
+
+  it('delegates the "newly listed" order to eBay', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    await getSearchPageSorted({
+      q: 'sneakers',
+      sort: 'nuevos',
+      clientId: 'sort-new-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('sort=newlyListed');
+  });
+
+  it('never sends a price sort upstream', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    await getSearchPageSorted({
+      q: 'sneakers',
+      sellers: ['adidas_official'],
+      sort: 'precio_asc',
+      clientId: 'sort-nosend-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).not.toContain('sort=');
+  });
+
+  it('returns an empty page without calling the API when the query is blank', async () => {
+    const { fn, calls } = fakeFetch([]);
+    const result = await getSearchPageSorted({
+      q: '   ',
+      sort: 'precio_asc',
+      fetchFn: fn,
+    });
+    expect(result.items).toEqual([]);
+    expect(calls).toHaveLength(0);
   });
 });
