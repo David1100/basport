@@ -100,6 +100,26 @@ export interface PriceView {
   currency: string;
 }
 
+/**
+ * The discount eBay reports in `marketingPrice`.
+ *
+ * The live payload carries it on the search summary, on the item detail AND
+ * on every variation of a group:
+ * `{ originalPrice: {value,currency}, discountPercentage: "53.0",
+ *    discountAmount: {value,currency}, priceTreatment: "LIST_PRICE" }`.
+ *
+ * The storefront used to read only `price`, so a discounted listing looked
+ * like a full-price one — the bug the customer reported.
+ */
+export interface DiscountView {
+  /** The list price the item had before the discount. */
+  originalPrice: PriceView;
+  /** The discount, as a whole number: "53.0" → 53. */
+  discountPercentage: number;
+  /** How much the discount takes off, in the listing's currency. */
+  discountAmount: PriceView;
+}
+
 export interface SearchItemView {
   id: string;
   title: string;
@@ -124,6 +144,17 @@ export interface SearchItemView {
    * load the full size/color matrix of the group.
    */
   itemGroupId?: string;
+  /** The pre-discount price. Absent when the listing has no discount. */
+  originalPrice?: PriceView;
+  /** The discount percentage, as a whole number. Absent without a discount. */
+  discountPercentage?: number;
+  /** The amount the discount takes off. Absent without a discount. */
+  discountAmount?: PriceView;
+  /**
+   * The gallery of the listing: the item's own additional images. The
+   * detail page adds the group's images to it.
+   */
+  additionalImages?: string[];
 }
 
 export interface SearchResult {
@@ -485,6 +516,41 @@ function asQuantity(value: unknown): number | null {
 }
 
 /**
+ * The `marketingPrice` block of a listing, or null when the listing has no
+ * discount. Every field is treated as potentially absent: a marketingPrice
+ * without a usable original price or percentage is NOT a discount, so the
+ * storefront renders the plain price instead of inventing one.
+ */
+export function mapMarketingPrice(value: unknown): DiscountView | null {
+  const rec = asRecord(value);
+  if (!rec) return null;
+  const originalPrice = asPrice(rec.originalPrice);
+  if (!originalPrice) return null;
+  const rawPercentage = rec.discountPercentage;
+  const percentage =
+    typeof rawPercentage === 'number'
+      ? rawPercentage
+      : typeof rawPercentage === 'string' && rawPercentage.trim().length > 0
+        ? Number(rawPercentage.trim())
+        : NaN;
+  if (!Number.isFinite(percentage) || percentage <= 0) return null;
+  const discountAmount = asPrice(rec.discountAmount);
+  if (!discountAmount) return null;
+  return { originalPrice, discountPercentage: Math.round(percentage), discountAmount };
+}
+
+/** The image URLs of an `additionalImages` array, in order, deduplicated. */
+export function mapAdditionalImages(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const urls: string[] = [];
+  for (const entry of value) {
+    const url = asString(asRecord(entry)?.imageUrl);
+    if (url && !urls.includes(url)) urls.push(url);
+  }
+  return urls;
+}
+
+/**
  * The item_group_id lives in the QUERY string of itemGroupHref (e.g.
  * "…/get_items_by_item_group?item_group_id=158370557168"), never as a path
  * segment — so only the query-parameter form is ever accepted here.
@@ -554,6 +620,8 @@ export function mapSummary(summary: unknown): SearchItemView | null {
   const id = asString(rec.itemId);
   if (!id) return null;
   const title = asString(rec.title) ?? 'Untitled listing';
+  const discount = mapMarketingPrice(rec.marketingPrice);
+  const additionalImages = mapAdditionalImages(rec.additionalImages);
   return {
     id,
     title,
@@ -567,6 +635,14 @@ export function mapSummary(summary: unknown): SearchItemView | null {
     quantity: asQuantity(rec.estimatedAvailableQuantity),
     size: extractSizeFromTitle(title),
     itemGroupId: extractItemGroupId(rec),
+    ...(discount
+      ? {
+          originalPrice: discount.originalPrice,
+          discountPercentage: discount.discountPercentage,
+          discountAmount: discount.discountAmount,
+        }
+      : {}),
+    ...(additionalImages.length > 0 ? { additionalImages } : {}),
   };
 }
 

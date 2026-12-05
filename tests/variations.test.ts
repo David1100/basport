@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { getItem, mapSummary } from '../src/lib/ebay';
-import { buildVariationSummary, fetchVariations } from '../src/lib/variations';
+import {
+  buildVariationMatrix,
+  buildVariationSummary,
+  fetchVariationMatrix,
+  fetchVariations,
+} from '../src/lib/variations';
 
 interface FakeRoute {
   match: (url: string) => boolean;
@@ -400,5 +405,215 @@ describe('fetchVariations', () => {
         nowFn: () => 1_000,
       }),
     ).rejects.toMatchObject({ code: 'network' });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The selectable variation matrix (T16)                                */
+/* ------------------------------------------------------------------ */
+
+describe('buildVariationMatrix', () => {
+  const GROUP = {
+    items: [
+      {
+        itemId: 'v1|g|1',
+        title: 'Core Black 9.5',
+        price: { value: '24.00', currency: 'USD' },
+        marketingPrice: {
+          originalPrice: { value: '60.00', currency: 'USD' },
+          discountPercentage: '60.0',
+          discountAmount: { value: '36.00', currency: 'USD' },
+          priceTreatment: 'LIST_PRICE',
+        },
+        image: { imageUrl: 'https://i.ebayimg.com/black.jpg' },
+        additionalImages: [{ imageUrl: 'https://i.ebayimg.com/black-2.jpg' }],
+        localizedAspects: [
+          { name: 'US Shoe Size', value: '9.5' },
+          { name: 'Color', value: 'Core Black / Cloud White / Carbon' },
+        ],
+        estimatedAvailabilities: [
+          { estimatedAvailabilityStatus: 'OUT_OF_STOCK', estimatedAvailableQuantity: 0 },
+        ],
+      },
+      {
+        itemId: 'v1|g|2',
+        title: 'Core Black 10',
+        price: { value: '25.00', currency: 'USD' },
+        image: { imageUrl: 'https://i.ebayimg.com/black.jpg' },
+        additionalImages: [{ imageUrl: 'https://i.ebayimg.com/black-2.jpg' }],
+        localizedAspects: [
+          { name: 'US Shoe Size', value: '10' },
+          { name: 'Color', value: 'Core Black / Cloud White / Carbon' },
+        ],
+        estimatedAvailabilities: [{ estimatedAvailabilityStatus: 'IN_STOCK' }],
+      },
+      {
+        itemId: 'v1|g|3',
+        title: 'Halo Silver 9.5',
+        price: { value: '26.00', currency: 'USD' },
+        image: { imageUrl: 'https://i.ebayimg.com/halo.jpg' },
+        additionalImages: [],
+        localizedAspects: [
+          { name: 'US Shoe Size', value: '9.5' },
+          { name: 'Color', value: 'Halo Silver / Carbon / Core Black' },
+        ],
+        estimatedAvailabilities: [{ estimatedAvailabilityStatus: 'IN_STOCK' }],
+      },
+    ],
+  };
+
+  it('lists every distinct size and colorway of the group', () => {
+    const matrix = buildVariationMatrix(GROUP);
+    expect(matrix.sizes.map((s) => s.value)).toEqual(['9.5', '10']);
+    expect(matrix.colorways.map((c) => c.value)).toEqual([
+      'Core Black / Cloud White / Carbon',
+      'Halo Silver / Carbon / Core Black',
+    ]);
+  });
+
+  it('keeps the item id, price, discount, image and availability of every combination', () => {
+    const matrix = buildVariationMatrix(GROUP);
+    const combo = matrix.combinations.find(
+      (c) => c.size === '9.5' && c.colorway === 'Core Black / Cloud White / Carbon',
+    );
+    expect(combo?.itemId).toBe('v1|g|1');
+    expect(combo?.price).toEqual({ value: '24.00', currency: 'USD' });
+    expect(combo?.originalPrice).toEqual({ value: '60.00', currency: 'USD' });
+    expect(combo?.discountPercentage).toBe(60);
+    expect(combo?.discountAmount).toEqual({ value: '36.00', currency: 'USD' });
+    expect(combo?.imageUrl).toBe('https://i.ebayimg.com/black.jpg');
+    expect(combo?.additionalImages).toEqual(['https://i.ebayimg.com/black-2.jpg']);
+    expect(combo?.available).toBe(false);
+  });
+
+  it('marks a combination available when eBay does not report OUT_OF_STOCK', () => {
+    const matrix = buildVariationMatrix(GROUP);
+    const combo = matrix.combinations.find(
+      (c) => c.size === '10' && c.colorway === 'Core Black / Cloud White / Carbon',
+    );
+    expect(combo?.available).toBe(true);
+    expect(combo?.discountPercentage).toBeUndefined();
+  });
+
+  it('reports the combinations that do NOT exist in the group', () => {
+    const matrix = buildVariationMatrix(GROUP);
+    // The group has: 9.5×Core Black, 10×Core Black, 9.5×Halo Silver.
+    // So 10×Halo Silver is the only pair it does NOT have.
+    expect(
+      matrix.missing.find(
+        (c) => c.size === '10' && c.colorway === 'Halo Silver / Carbon / Core Black',
+      ),
+    ).toBeDefined();
+    expect(matrix.missing).toHaveLength(1);
+    // The combinations the group DOES have must never be reported missing.
+    expect(
+      matrix.missing.find(
+        (c) => c.size === '9.5' && c.colorway === 'Halo Silver / Carbon / Core Black',
+      ),
+    ).toBeUndefined();
+    expect(
+      matrix.missing.find(
+        (c) => c.size === '9.5' && c.colorway === 'Core Black / Cloud White / Carbon',
+      ),
+    ).toBeUndefined();
+    // A size the group does not have at all is not a missing combination —
+    // it simply is not offered, so it never appears.
+    expect(matrix.missing.filter((c) => c.size === '12')).toHaveLength(0);
+  });
+
+  it('reads the OUT_OF_STOCK status from estimatedAvailabilityStatus (the live field)', () => {
+    const matrix = buildVariationMatrix({
+      items: [
+        {
+          itemId: 'v1|x|1',
+          title: 'Sold out',
+          price: { value: '10.00', currency: 'USD' },
+          localizedAspects: [
+            { name: 'US Shoe Size', value: '8' },
+            { name: 'Color', value: 'Black' },
+          ],
+          estimatedAvailabilities: [{ estimatedAvailabilityStatus: 'OUT_OF_STOCK' }],
+        },
+      ],
+    });
+    expect(matrix.combinations[0]?.available).toBe(false);
+  });
+
+  it('treats a variation without availability data as available', () => {
+    const matrix = buildVariationMatrix({
+      items: [
+        {
+          itemId: 'v1|y|1',
+          title: 'No availability data',
+          price: { value: '10.00', currency: 'USD' },
+          localizedAspects: [
+            { name: 'US Shoe Size', value: '8' },
+            { name: 'Color', value: 'Black' },
+          ],
+        },
+      ],
+    });
+    expect(matrix.combinations[0]?.available).toBe(true);
+  });
+
+  it('collects the gallery images of the group and of every variation', () => {
+    const matrix = buildVariationMatrix(GROUP);
+    expect(matrix.gallery).toContain('https://i.ebayimg.com/black.jpg');
+    expect(matrix.gallery).toContain('https://i.ebayimg.com/black-2.jpg');
+    expect(matrix.gallery).toContain('https://i.ebayimg.com/halo.jpg');
+    // Deduplicated, order preserved.
+    expect(new Set(matrix.gallery).size).toBe(matrix.gallery.length);
+  });
+
+  it('returns an empty matrix for an absent or malformed group', () => {
+    expect(buildVariationMatrix(undefined)).toEqual({
+      sizes: [],
+      colorways: [],
+      combinations: [],
+      missing: [],
+      gallery: [],
+    });
+    expect(buildVariationMatrix({ items: 'nope' }).combinations).toEqual([]);
+  });
+});
+
+describe('fetchVariationMatrix', () => {
+  it('requests the group endpoint once and returns the selectable matrix', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('get_items_by_item_group'),
+        respond: () => ({
+          status: 200,
+          body: {
+            items: [
+              {
+                itemId: 'v1|g|1',
+                title: 'Black 9.5',
+                price: { value: '24.00', currency: 'USD' },
+                localizedAspects: [
+                  { name: 'US Shoe Size', value: '9.5' },
+                  { name: 'Color', value: 'Core Black / Cloud White / Carbon' },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    ]);
+    const matrix = await fetchVariationMatrix('158370557168', {
+      clientId: 'matrix-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(matrix.combinations).toHaveLength(1);
+    expect(matrix.combinations[0]?.itemId).toBe('v1|g|1');
+    expect(matrix.combinations[0]?.sizeLabel).toBe('US 9.5');
+    const groupCalls = calls.filter((call) => call.url.includes('get_items_by_item_group'));
+    expect(groupCalls).toHaveLength(1);
   });
 });

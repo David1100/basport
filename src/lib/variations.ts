@@ -26,11 +26,14 @@ import {
   fetchJson,
   getToken,
   invalidateToken,
+  mapAdditionalImages,
+  mapMarketingPrice,
   resolveConfig,
   searchHeaders,
   type EbayOptions,
+  type PriceView,
 } from './ebay';
-import { mapItemSize, type SizeSystem, type SizeView } from './size';
+import { mapItemSize, sizeLabel, type SizeSystem, type SizeView } from './size';
 
 const ITEM_GROUP_PATH = '/buy/browse/v1/item/get_items_by_item_group';
 const OUT_OF_STOCK = 'OUT_OF_STOCK';
@@ -58,17 +61,81 @@ export interface VariationSummary {
 }
 
 /**
+ * One selectable combination of the group: a size × a colorway.
+ *
+ * The color is ONE compound string per variation ("Core Black / Cloud
+ * White / Carbon") — it is a COLORWAY name, not a list of separate colors,
+ * so it is never split.
+ */
+export interface VariationCombination {
+  /** The eBay item id of this exact combination. */
+  itemId: string;
+  /** The US shoe size (the raw aspect value). */
+  size: string;
+  /** The display label of the size, e.g. "US 9.5". */
+  sizeLabel: string;
+  /** The compound colorway name, exactly as the seller listed it. */
+  colorway: string;
+  /** The discounted selling price. */
+  price: PriceView | null;
+  /** The pre-discount price, when the variation carries a discount. */
+  originalPrice?: PriceView;
+  /** The discount percentage, as a whole number. */
+  discountPercentage?: number;
+  /** The amount the discount takes off. */
+  discountAmount?: PriceView;
+  /** The variation's own photo. */
+  imageUrl: string | null;
+  /** The variation's own extra photos. */
+  additionalImages: string[];
+  /**
+   * Available = the variation EXISTS in the group. Only an explicit
+   * OUT_OF_STOCK marks it unavailable.
+   */
+  available: boolean;
+}
+
+/** One combination the group does NOT have: rendered dimmed, not linked. */
+export interface MissingCombination {
+  size: string;
+  sizeLabel: string;
+  colorway: string;
+}
+
+export interface VariationMatrix {
+  /** Every distinct size of the group, numerically sorted. */
+  sizes: Array<{ value: string; label: string }>;
+  /** Every distinct colorway of the group. */
+  colorways: Array<{ value: string }>;
+  /** The combinations the group actually has. */
+  combinations: VariationCombination[];
+  /** The size × colorway pairs the group does NOT have. */
+  missing: MissingCombination[];
+  /** Every photo of the group: the group images plus the variations' ones. */
+  gallery: string[];
+}
+
+/**
  * A variation is out of stock only when eBay explicitly reports the
- * OUT_OF_STOCK availability type; anything else — other types, an empty
- * list, or the field being absent — counts as in stock.
+ * OUT_OF_STOCK availability status; anything else — another status, an
+ * empty list, or the field being absent — counts as in stock.
+ *
+ * The live payload carries the status in `estimatedAvailabilityStatus`
+ * ("IN_STOCK" / "OUT_OF_STOCK"); the older `availabilityType` field is
+ * accepted too, because some payloads still use it.
  */
 function variationInStock(variation: Record<string, unknown>): boolean {
   const availabilities = Array.isArray(variation.estimatedAvailabilities)
     ? variation.estimatedAvailabilities
     : [];
-  return !availabilities.some(
-    (entry) => asRecord(entry)?.availabilityType === OUT_OF_STOCK,
-  );
+  return !availabilities.some((entry) => {
+    const availability = asRecord(entry);
+    if (!availability) return false;
+    return (
+      availability.estimatedAvailabilityStatus === OUT_OF_STOCK ||
+      availability.availabilityType === OUT_OF_STOCK
+    );
+  });
 }
 
 /** The aspect named exactly "Color" (case-insensitive), trimmed; null when absent. */
@@ -174,6 +241,106 @@ export function buildVariationSummary(groupResponse: unknown): VariationSummary 
   return summary;
 }
 
+/**
+ * Build the SELECTABLE matrix of a group: every size × colorway combination
+ * the seller defined, with the item id of each one, plus the combinations
+ * the group does NOT have (rendered dimmed instead of linked).
+ *
+ * Pure: the caller passes the raw `get_items_by_item_group` payload.
+ */
+export function buildVariationMatrix(groupResponse: unknown): VariationMatrix {
+  const group = asRecord(groupResponse);
+  const items = group && Array.isArray(group.items) ? group.items : [];
+
+  const combinations: VariationCombination[] = [];
+  const sizeLabels = new Map<string, string>();
+  const sizeValues = new Map<string, number>();
+  const colorways: string[] = [];
+  const gallery: string[] = [];
+
+  const pushImage = (url: string | null): void => {
+    if (url && !gallery.includes(url)) gallery.push(url);
+  };
+
+  for (const entry of items) {
+    const variation = asRecord(entry);
+    if (!variation) continue;
+    const itemId = asString(variation.itemId);
+    if (!itemId) continue;
+
+    const size = mapItemSize(variation);
+    const colorway = variationColor(variation);
+    const sizeValue = size?.value ?? '';
+    const label = size ? sizeLabel(size) : '';
+
+    if (sizeValue) {
+      sizeLabels.set(sizeValue, label);
+      const numeric = Number.parseFloat(sizeValue);
+      sizeValues.set(
+        sizeValue,
+        Number.isFinite(numeric) ? numeric : Number.MAX_SAFE_INTEGER,
+      );
+    }
+    if (colorway && !colorways.includes(colorway)) colorways.push(colorway);
+
+    const discount = mapMarketingPrice(variation.marketingPrice);
+    const additionalImages = mapAdditionalImages(variation.additionalImages);
+    const imageUrl = asString(asRecord(variation.image)?.imageUrl);
+    pushImage(imageUrl);
+    for (const image of additionalImages) pushImage(image);
+
+    if (!sizeValue && !colorway) continue;
+
+    combinations.push({
+      itemId,
+      size: sizeValue,
+      sizeLabel: label,
+      colorway: colorway ?? '',
+      price: (() => {
+        const price = asRecord(variation.price);
+        const value = price ? asString(price.value) : null;
+        const currency = price ? asString(price.currency) : null;
+        if (!value && !currency) return null;
+        return { value: value ?? '', currency: currency ?? '' };
+      })(),
+      ...(discount
+        ? {
+            originalPrice: discount.originalPrice,
+            discountPercentage: discount.discountPercentage,
+            discountAmount: discount.discountAmount,
+          }
+        : {}),
+      imageUrl,
+      additionalImages,
+      available: variationInStock(variation),
+    });
+  }
+
+  // The sizes, numerically sorted the way a shopper reads them.
+  const sizes = [...sizeLabels.keys()]
+    .sort((a, b) => {
+      const left = sizeValues.get(a) ?? Number.MAX_SAFE_INTEGER;
+      const right = sizeValues.get(b) ?? Number.MAX_SAFE_INTEGER;
+      if (left !== right) return left - right;
+      return a.localeCompare(b, 'es-CO', { numeric: true });
+    })
+    .map((value) => ({ value, label: sizeLabels.get(value) ?? value }));
+
+  // The combinations the group does NOT have: every size × every colorway
+  // minus the ones it has. A size the group has no colorway for is not a
+  // missing combination — it simply is not offered.
+  const present = new Set(combinations.map((c) => `${c.size}|${c.colorway}`));
+  const missing: MissingCombination[] = [];
+  for (const size of sizes) {
+    for (const colorway of colorways) {
+      if (present.has(`${size.value}|${colorway}`)) continue;
+      missing.push({ size: size.value, sizeLabel: size.label, colorway });
+    }
+  }
+
+  return { sizes, colorways: colorways.map((value) => ({ value })), combinations, missing, gallery };
+}
+
 function variationsFailure(status: number): EbayError {
   if (status === 401) {
     return new EbayError(
@@ -193,14 +360,20 @@ function variationsFailure(status: number): EbayError {
 }
 
 /**
- * Every variation of a listing group, aggregated for display. Uses the same
- * OAuth token cache and request machinery as search/item (single-sourced in
- * src/lib/ebay.ts) — the current token scope is verified sufficient.
+ * The RAW `get_items_by_item_group` payload of a listing group.
+ *
+ * The request reuses the exact token/request machinery of src/lib/ebay.ts —
+ * same OAuth token cache, same scope, same error taxonomy; the token cache
+ * stays single-sourced there and no extra OAuth scope is needed.
+ *
+ * Exposed so the detail page can derive BOTH the summary (sizes, colors,
+ * price range) and the selectable matrix (the item id of every size ×
+ * colorway) from a SINGLE upstream request.
  */
-export async function fetchVariations(
+export async function fetchVariationGroup(
   groupId: string,
   options: EbayOptions = {},
-): Promise<VariationSummary> {
+): Promise<unknown> {
   const normalizedId = typeof groupId === 'string' ? groupId.trim() : '';
   if (!normalizedId) {
     throw new EbayError('not_found', 'This listing has no variation group to load.');
@@ -230,5 +403,31 @@ export async function fetchVariations(
   if (!asRecord(payload)) {
     throw new EbayError('api', 'eBay returned an unexpected payload for this item group.');
   }
+  return payload;
+}
+
+/**
+ * Every variation of a listing group, aggregated for display. Uses the same
+ * OAuth token cache and request machinery as search/item (single-sourced in
+ * src/lib/ebay.ts) — the current token scope is verified sufficient.
+ */
+export async function fetchVariations(
+  groupId: string,
+  options: EbayOptions = {},
+): Promise<VariationSummary> {
+  const payload = await fetchVariationGroup(groupId, options);
   return buildVariationSummary(payload);
+}
+
+/**
+ * Every variation of a listing group, as the SELECTABLE matrix (the item id
+ * of every size × colorway combination, the ones the group does not have,
+ * and the gallery). Same request as fetchVariations, different projection.
+ */
+export async function fetchVariationMatrix(
+  groupId: string,
+  options: EbayOptions = {},
+): Promise<VariationMatrix> {
+  const payload = await fetchVariationGroup(groupId, options);
+  return buildVariationMatrix(payload);
 }

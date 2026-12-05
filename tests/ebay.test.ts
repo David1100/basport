@@ -851,3 +851,146 @@ describe('getSearchPageSorted', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Discounts (marketingPrice) — the bug the user reported: eBay shows a */
+/* discounted price and the storefront only rendered `price`.          */
+/* ------------------------------------------------------------------ */
+
+const DISCOUNTED_SEARCH_BODY = {
+  total: 1,
+  itemSummaries: [
+    {
+      itemId: 'v1|1|0',
+      title: 'Discounted sneaker',
+      price: { value: '28.00', currency: 'USD' },
+      marketingPrice: {
+        originalPrice: { value: '60.00', currency: 'USD' },
+        discountPercentage: '53',
+        discountAmount: { value: '32.00', currency: 'USD' },
+        priceTreatment: 'LIST_PRICE',
+      },
+    },
+  ],
+};
+
+describe('mapSummary discount mapping', () => {
+  it('maps the marketingPrice into the original price and the discount', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: DISCOUNTED_SEARCH_BODY }),
+      },
+    ]);
+    const result = await getSearchPage({
+      q: 'sneakers',
+      clientId: 'discount-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    const item = result.items[0];
+    expect(item?.price).toEqual({ value: '28.00', currency: 'USD' });
+    expect(item?.originalPrice).toEqual({ value: '60.00', currency: 'USD' });
+    expect(item?.discountPercentage).toBe(53);
+    expect(item?.discountAmount).toEqual({ value: '32.00', currency: 'USD' });
+  });
+
+  it('leaves the discount fields absent when eBay sends no marketingPrice', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: SEARCH_BODY }),
+      },
+    ]);
+    const result = await getSearchPage({
+      q: 'sneakers',
+      clientId: 'discount-client-2',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items[0]?.originalPrice).toBeUndefined();
+    expect(result.items[0]?.discountPercentage).toBeUndefined();
+    expect(result.items[0]?.discountAmount).toBeUndefined();
+  });
+
+  it('accepts the decimal percentage string the detail payload sends', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/buy/browse/v1/item/'),
+        respond: () => ({
+          status: 200,
+          body: {
+            itemId: 'v1|1|0',
+            title: 'Discounted sneaker',
+            price: { value: '28.00', currency: 'USD' },
+            marketingPrice: {
+              originalPrice: { value: '60.00', currency: 'USD' },
+              discountPercentage: '53.0',
+              discountAmount: { value: '32.00', currency: 'USD' },
+              priceTreatment: 'LIST_PRICE',
+            },
+          },
+        }),
+      },
+    ]);
+    const item = await getItem('v1|1|0', {
+      clientId: 'discount-client-3',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(item.originalPrice).toEqual({ value: '60.00', currency: 'USD' });
+    expect(item.discountPercentage).toBe(53);
+    expect(item.discountAmount).toEqual({ value: '32.00', currency: 'USD' });
+  });
+
+  it('ignores a malformed marketingPrice instead of inventing a discount', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({
+          status: 200,
+          body: {
+            total: 1,
+            itemSummaries: [
+              {
+                itemId: 'v1|9|0',
+                title: 'Broken discount',
+                price: { value: '10.00', currency: 'USD' },
+                marketingPrice: { discountPercentage: 'not-a-number' },
+              },
+            ],
+          },
+        }),
+      },
+    ]);
+    const result = await getSearchPage({
+      q: 'sneakers',
+      clientId: 'discount-client-4',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items[0]?.originalPrice).toBeUndefined();
+    expect(result.items[0]?.discountPercentage).toBeUndefined();
+    expect(result.items[0]?.discountAmount).toBeUndefined();
+  });
+});
