@@ -179,10 +179,15 @@ tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
 
 | Command           | What it does                          |
 | ----------------- | ------------------------------------- |
-| `npm run dev`     | Dev server on `http://localhost:4321` |
+| `npm run shop`    | **Recommended launcher**: frees port 4321 (kills stale listeners), starts the dev server on `http://localhost:4321` and prints a banner |
+| `npm run dev`     | Dev server on `http://localhost:4321` (plain `astro dev`) |
 | `npm run build`   | Static build + Node server output in `dist/` |
-| `npm run preview` | Preview the built site                |
-| `npm run test`    | `vitest run` (86 unit tests: eBay lib, seller allowlist, size extraction, store names, variations, WhatsApp links) |
+| `npm run preview` | Serves the production build (`node dist/server/entry.mjs`) — the Node adapter needs its own server, `astro preview` does not work with it |
+| `npm run start`   | Alias of `preview` (same production server) |
+| `npm run test`    | `vitest run` (153 unit tests: eBay lib, seller allowlist, size extraction, store names, variations, filters, WhatsApp links, image/location mapping) |
+
+> **Windows tip:** if the site stops answering on 4321, a stale server is still
+> holding the port. `npm run shop` frees it automatically.
 
 ## Verification performed
 
