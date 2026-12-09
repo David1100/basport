@@ -12,14 +12,23 @@
  *
  * The pre-filled order message is neutral professional es-CO; optional lines
  * (size / color / price) are appended only when the caller actually has the
- * value, and blank values count as absent.
+ * value, and blank values count as absent. The price arrives ALREADY
+ * FORMATTED from the caller ("$84.223" on the COP path, "USD 24.00" on the
+ * USD fallback), so the message always carries the same figure the page
+ * shows and the customer quotes the right number.
  */
 
 export interface WhatsAppOrderProduct {
   title: string;
   size?: string;
   color?: string;
-  /** Numeric price without the currency, e.g. "24.00". */
+  /**
+   * The price the customer must quote. It arrives ALREADY FORMATTED by the
+   * caller: "USD 24.00" on the USD path, "$84.223" on the COP path. The
+   * builder never formats and never reads the environment — it only prints
+   * the string it is given, so the order message always carries the same
+   * figure the page shows.
+   */
   price?: string;
 }
 
@@ -48,7 +57,7 @@ export function buildWhatsAppLink(
   if (product.title.trim()) lines.push(product.title.trim());
   if (product.size?.trim()) lines.push(`Talla: ${product.size.trim()}`);
   if (product.color?.trim()) lines.push(`Color: ${product.color.trim()}`);
-  if (product.price?.trim()) lines.push(`Precio: USD ${product.price.trim()}`);
+  if (product.price?.trim()) lines.push(`Precio: ${product.price.trim()}`);
   lines.push('Visto en la tienda Basport.');
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;

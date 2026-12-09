@@ -1,0 +1,374 @@
+/**
+ * Currency — Colombian pesos for a storefront whose listings are priced in
+ * USD.
+ *
+ * TWO LAYERS, ON PURPOSE:
+ *
+ * 1. PURE formatters (`formatCop`, `formatUsd`, `formatRate`,
+ *    `formatRateDate`, `formatCopRange`) — no env, no network, no clock.
+ *    They take the rate as an argument, so every price the UI renders is a
+ *    pure function of (amount, rate) and is trivially testable.
+ *
+ * 2. THE RATE LOADER (`getRate`) — SERVER-SIDE ONLY. It reads the optional
+ *    `EXCHANGE_RATE` override from the server environment, otherwise fetches
+ *    the free open.er-api.com daily rate, and caches the result in memory
+ *    for an hour. It NEVER runs in the browser: the rate service is called
+ *    from the page frontmatter (server-side), and the value is baked into
+ *    the rendered HTML. `EXCHANGE_RATE` is a non-PUBLIC_ variable on
+ *    purpose — a PUBLIC_ one would be inlined into client JS.
+ *
+ * RESILIENCE: a failing, slow or malformed rate service NEVER breaks a
+ * page. The loader degrades in this order:
+ *   override → live → cache → fallback (rate 0 → the UI shows USD + a note).
+ * Nothing is ever invented: a page without a rate shows the real USD
+ * prices and says so.
+ *
+ * The rate is used for DISPLAY only. Sorting and filtering always run on
+ * the real numeric USD value (see src/lib/filters.ts) — never on the
+ * rounded COP string — so the order the customer sees stays truthful.
+ */
+
+export type FetchFn = typeof fetch;
+export type NowFn = () => number;
+
+/** Where the rate the page renders came from. */
+export type RateSource = 'live' | 'cache' | 'override' | 'fallback';
+
+export interface RateInfo {
+  /** Colombian pesos per 1 USD. 0 means "no rate available". */
+  rate: number;
+  /** The provider's last-update timestamp, when it reported one. */
+  updatedAt: string | null;
+  source: RateSource;
+}
+
+export interface RateOptions {
+  /** Injectable transport (tests fake it; production uses global fetch). */
+  fetchFn?: FetchFn;
+  /** Injectable clock (tests fake time; production uses Date.now). */
+  nowFn?: NowFn;
+  /**
+   * A manual COP-per-USD rate. It WINS over the live fetch (the operator's
+   * escape hatch when the rate service is unreachable). Non-positive or
+   * non-finite values are ignored.
+   */
+  overrideRate?: number;
+}
+
+/** The free, key-less daily rate service (live-verified by the parent). */
+export const RATE_ENDPOINT = 'https://open.er-api.com/v6/latest/USD';
+
+/** How long a fetched rate stays fresh in the in-memory cache. */
+export const RATE_TTL_MS = 60 * 60 * 1000;
+
+/** The rate request must never hold a page hostage for long. */
+export const RATE_TIMEOUT_MS = 8_000;
+
+/** What the UI prints when there is no price at all. */
+export const PRICE_PLACEHOLDER = 'Precio a consultar';
+
+/* ------------------------------------------------------------------ */
+/* Pure formatters                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The es-CO currency formatter. `Intl` separates the symbol from the
+ * digits with a NON-BREAKING SPACE (U+00A0) in this locale — "$ 148.515".
+ * The store's monochrome type stack wants the tight "$148.515" the
+ * Colombian shopper expects, so the separator is squeezed out and the
+ * result is normalized to a plain space elsewhere.
+ */
+const copFormatter = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0,
+});
+
+/** "$ 148.515" → "$148.515" (the nbsp between symbol and digits is removed). */
+function tightenCurrency(formatted: string): string {
+  return formatted.replace(/[\u00a0]/g, '');
+}
+
+const usdFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+});
+
+const rateFormatter = new Intl.NumberFormat('es-CO', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+const MONTHS_ES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+/** A usable amount: a finite, non-negative number. */
+function usableAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/** A usable rate: a finite, strictly positive number. */
+function usableRate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * A USD amount as Colombian pesos, es-CO style: "$148.515" (no cents — COP
+ * has none in practice).
+ *
+ * Returns the neutral placeholder when the amount or the rate is unusable:
+ * a price is NEVER invented and never printed as "$NaN".
+ */
+export function formatCop(amountUsd: number, rate: number): string {
+  if (!usableAmount(amountUsd) || !usableRate(rate)) return PRICE_PLACEHOLDER;
+  const amountCop = amountUsd * rate;
+  if (!Number.isFinite(amountCop)) return PRICE_PLACEHOLDER;
+  return tightenCurrency(copFormatter.format(Math.round(amountCop)));
+}
+
+/**
+ * A USD amount in the USD style ("$42.32") — the fallback path when no rate
+ * is available.
+ */
+export function formatUsd(amount: number): string {
+  if (!usableAmount(amount)) return PRICE_PLACEHOLDER;
+  return usdFormatter.format(amount);
+}
+
+/**
+ * The rate as a short es-CO number: "3.509" (thousands separator, up to
+ * three decimals). An empty string when the rate is unusable — the caller
+ * then omits the rate from the note instead of printing "0".
+ */
+export function formatRate(rate: number): string {
+  if (!usableRate(rate)) return '';
+  return rateFormatter.format(rate);
+}
+
+/**
+ * The provider's date as a short es-CO date: "9 de diciembre de 2026".
+ * Accepts the RFC-1123 form the provider sends ("Wed, 09 Dec 2026 00:02:32
+ * +0000") and ISO 8601. An empty string when the date is absent or
+ * unparseable.
+ */
+export function formatRateDate(isoLike: string): string {
+  const raw = (isoLike ?? '').trim();
+  if (!raw) return '';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const day = parsed.getUTCDate();
+  const month = MONTHS_ES[parsed.getUTCMonth()];
+  const year = parsed.getUTCFullYear();
+  if (!month) return '';
+  return `${day} de ${month} de ${year}`;
+}
+
+/**
+ * A COP price range: "$73.696 – $98.261". A single value prints as one
+ * price. Null when a bound is missing or the rate is unusable.
+ */
+export function formatCopRange(
+  minUsd: number | null,
+  maxUsd: number | null,
+  rate: number,
+): string | null {
+  if (minUsd === null || maxUsd === null) return null;
+  if (!usableRate(rate)) return null;
+  const low = formatCop(minUsd, rate);
+  const high = formatCop(maxUsd, rate);
+  if (low === PRICE_PLACEHOLDER || high === PRICE_PLACEHOLDER) return null;
+  if (minUsd === maxUsd) return low;
+  return `${low} – ${high}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Provider payload                                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Read the COP rate out of the provider payload, or null when the payload
+ * is malformed / has no usable COP rate. The provider answers
+ * `{ result: "success", base_code: "USD", time_last_update_utc, rates: { COP, … } }`.
+ */
+export function parseRatePayload(payload: unknown): { rate: number; updatedAt: string | null } | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const rec = payload as Record<string, unknown>;
+  const rates = rec.rates;
+  if (typeof rates !== 'object' || rates === null) return null;
+  const raw = (rates as Record<string, unknown>).COP;
+  const rate = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
+  if (!usableRate(rate)) return null;
+  const updatedAt =
+    typeof rec.time_last_update_utc === 'string' && rec.time_last_update_utc.trim().length > 0
+      ? rec.time_last_update_utc.trim()
+      : null;
+  return { rate, updatedAt };
+}
+
+/* ------------------------------------------------------------------ */
+/* Server environment                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A server-env value. `import.meta.env` carries the build/dev value and
+ * `process.env` the runtime one (the same dual read src/lib/ebay.ts uses),
+ * so a deployed Node server can change the rate without a rebuild. The
+ * cast keeps the module usable from plain Node (vitest), where the env
+ * keys are simply absent.
+ */
+function envValue(key: string): string | undefined {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+  const fromMeta = metaEnv?.[key];
+  if (typeof fromMeta === 'string' && fromMeta.trim().length > 0) return fromMeta.trim();
+  const fromProcess = typeof process !== 'undefined' ? process.env?.[key] : undefined;
+  if (typeof fromProcess === 'string' && fromProcess.trim().length > 0) return fromProcess.trim();
+  return undefined;
+}
+
+/**
+ * The manual rate from `EXCHANGE_RATE` (COP per USD), or undefined when it
+ * is unset or unusable. SERVER-SIDE ONLY — the name is deliberately not
+ * prefixed with PUBLIC_, so Astro never inlines it into client JS.
+ */
+export function envOverrideRate(raw?: string): number | undefined {
+  const value = raw ?? envValue('EXCHANGE_RATE');
+  if (value === undefined) return undefined;
+  const numeric = Number(value);
+  return usableRate(numeric) ? numeric : undefined;
+}
+
+/**
+ * `EXCHANGE_RATE_COP` — the display switch. When it is explicitly set to a
+ * falsy value ("0", "false", "no", "off") the store keeps the USD prices
+ * even though a rate is available. Unset → COP display (the default the
+ * user asked for).
+ */
+export function envCopEnabled(raw?: string): boolean {
+  const value = raw ?? envValue('EXCHANGE_RATE_COP');
+  if (value === undefined) return true;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return true;
+  return !['0', 'false', 'no', 'off'].includes(normalized);
+}
+
+/* ------------------------------------------------------------------ */
+/* The rate loader (server-side)                                       */
+/* ------------------------------------------------------------------ */
+
+interface CachedRate {
+  rate: number;
+  updatedAt: string | null;
+  expiresAt: number;
+}
+
+let rateCache: CachedRate | null = null;
+
+/** Drop the in-memory cache (used by the tests and by nothing else). */
+export function resetRateCache(): void {
+  rateCache = null;
+}
+
+/**
+ * Fetch the live rate with a timeout. Any failure — network, non-200,
+ * malformed body — throws, and the caller falls through to the cache and
+ * then to the fallback. It never rejects the page.
+ */
+async function fetchLiveRate(fetchFn: FetchFn, now: () => number): Promise<CachedRate> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RATE_TIMEOUT_MS);
+  try {
+    const response = await fetchFn(RATE_ENDPOINT, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      throw new Error(`The rate service answered with HTTP ${response.status}.`);
+    }
+    const payload = await response.json();
+    const parsed = parseRatePayload(payload);
+    if (!parsed) throw new Error('The rate service returned an unexpected payload.');
+    return {
+      rate: parsed.rate,
+      updatedAt: parsed.updatedAt,
+      expiresAt: now() + RATE_TTL_MS,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The COP-per-USD rate for this request.
+ *
+ * Order of precedence:
+ *   1. the `EXCHANGE_RATE` override  → source 'override'
+ *   2. a live fetch (cached ~1h)     → source 'live'
+ *   3. the last cached rate          → source 'cache'
+ *   4. nothing                       → source 'fallback' (rate 0 → USD + note)
+ */
+export async function getRate(options: RateOptions = {}): Promise<RateInfo> {
+  const fetchFn = options.fetchFn ?? globalThis.fetch;
+  const now = options.nowFn ?? Date.now;
+
+  const override =
+    options.overrideRate !== undefined && usableRate(options.overrideRate)
+      ? options.overrideRate
+      : envOverrideRate();
+  if (override !== undefined) {
+    return { rate: override, updatedAt: null, source: 'override' };
+  }
+
+  // A fresh cache entry answers without touching the network.
+  if (rateCache && now() < rateCache.expiresAt) {
+    return { rate: rateCache.rate, updatedAt: rateCache.updatedAt, source: 'cache' };
+  }
+
+  try {
+    const live = await fetchLiveRate(fetchFn, now);
+    rateCache = live;
+    return { rate: live.rate, updatedAt: live.updatedAt, source: 'live' };
+  } catch {
+    // The service is down or answered nonsense: fall back to the last
+    // known rate, and to the USD path when there is none.
+    if (rateCache) {
+      return { rate: rateCache.rate, updatedAt: rateCache.updatedAt, source: 'cache' };
+    }
+    return { rate: 0, updatedAt: null, source: 'fallback' };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The rate note                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The discreet rate note printed under the prices and in the footer.
+ *
+ * With a rate: "Tasa del día: 1 USD = 3.509 COP · actualizada el 9 de
+ * diciembre de 2026".
+ * Without one: "Precios en USD — tasa no disponible".
+ *
+ * Plain text, never a link: the rate service is not part of the store's
+ * navigation.
+ */
+export function rateNote(info: RateInfo): string {
+  if (!usableRate(info.rate)) {
+    return 'Precios en USD — tasa no disponible';
+  }
+  const rate = formatRate(info.rate);
+  const date = formatRateDate(info.updatedAt ?? '');
+  const head = `Tasa del día: 1 USD = ${rate} COP`;
+  return date ? `${head} · actualizada el ${date}` : head;
+}

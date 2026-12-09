@@ -27,7 +27,7 @@ describe('buildWhatsAppLink', () => {
       title: 'Adidas Samba OG',
       size: 'US 9.5',
       color: 'Core Black',
-      price: '24.00',
+      price: '$84.223',
     });
     const message = decodeURIComponent(link!.split('?text=')[1]!);
     expect(message.split('\n')).toEqual([
@@ -35,9 +35,28 @@ describe('buildWhatsAppLink', () => {
       'Adidas Samba OG',
       'Talla: US 9.5',
       'Color: Core Black',
-      'Precio: USD 24.00',
+      'Precio: $84.223',
       'Visto en la tienda Basport.',
     ]);
+  });
+
+  it('carries the COP price verbatim, without re-formatting or a USD label', () => {
+    const link = buildWhatsAppLink('573001234567', {
+      title: 'Nike Air Max 90',
+      price: '$148.514',
+    });
+    const message = decodeURIComponent(link!.split('?text=')[1]!);
+    expect(message).toContain('Precio: $148.514');
+    expect(message).not.toContain('USD');
+  });
+
+  it('carries the USD price verbatim on the fallback path', () => {
+    const link = buildWhatsAppLink('573001234567', {
+      title: 'Nike Air Max 90',
+      price: 'USD 42.32',
+    });
+    const message = decodeURIComponent(link!.split('?text=')[1]!);
+    expect(message).toContain('Precio: USD 42.32');
   });
 
   it('omits every optional line when none is provided', () => {
