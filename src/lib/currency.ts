@@ -53,6 +53,11 @@ export interface RateOptions {
    * non-finite values are ignored.
    */
   overrideRate?: number;
+  /**
+   * The rate service to call. Defaults to the free daily endpoint; the
+   * operator can point the store elsewhere with `EXCHANGE_RATE_URL`.
+   */
+  endpoint?: string;
 }
 
 /** The free, key-less daily rate service (live-verified by the parent). */
@@ -194,6 +199,41 @@ export function formatCopRange(
 }
 
 /* ------------------------------------------------------------------ */
+/* The one price formatter the UI uses                                 */
+/* ------------------------------------------------------------------ */
+
+/** The shape of a listing price, structurally (no import cycle). */
+export interface PriceLike {
+  value?: string | null;
+  currency?: string | null;
+}
+
+/**
+ * The price of a listing, in the currency the store displays.
+ *
+ * With a rate: Colombian pesos ("$148.514"). Without one: the real USD
+ * price ("$42.32" — the en-US USD style) so the customer still sees the
+ * real figure instead of an empty price.
+ *
+ * The conversion always happens on the NUMERIC USD value, never on a
+ * rounded string, so the displayed pesos are exact to the peso.
+ */
+export function formatPriceForDisplay(
+  price: PriceLike | null | undefined,
+  rate: number,
+): string {
+  const raw = (price?.value ?? '').trim();
+  if (!raw) return PRICE_PLACEHOLDER;
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) return PRICE_PLACEHOLDER;
+  if (usableRate(rate)) {
+    const cop = formatCop(numeric, rate);
+    return cop === PRICE_PLACEHOLDER ? formatUsd(numeric) : cop;
+  }
+  return formatUsd(numeric);
+}
+
+/* ------------------------------------------------------------------ */
 /* Provider payload                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -263,6 +303,18 @@ export function envCopEnabled(raw?: string): boolean {
   return !['0', 'false', 'no', 'off'].includes(normalized);
 }
 
+/**
+ * `EXCHANGE_RATE_URL` — the rate service the server calls. It exists so
+ * the operator can point the store at a mirror or a self-hosted service
+ * without a code change (and it is what makes the "rate service down"
+ * path testable in a live run). SERVER-SIDE ONLY, like the rate itself:
+ * the browser never sees it.
+ */
+export function envRateEndpoint(raw?: string): string {
+  const value = raw ?? envValue('EXCHANGE_RATE_URL');
+  return value && value.trim().length > 0 ? value.trim() : RATE_ENDPOINT;
+}
+
 /* ------------------------------------------------------------------ */
 /* The rate loader (server-side)                                       */
 /* ------------------------------------------------------------------ */
@@ -275,9 +327,23 @@ interface CachedRate {
 
 let rateCache: CachedRate | null = null;
 
+/**
+ * When the last live attempt FAILED, do not try again before this moment.
+ *
+ * Without it, a page that resolves the rate twice (the frontmatter for the
+ * prices + the footer for the note) would pay the network timeout TWICE
+ * when the service is down. The backoff is short (a minute) so a
+ * recovered service is picked up quickly.
+ */
+let failureBackoffUntil = 0;
+
+/** How long a failed live attempt is remembered before a new one is made. */
+export const RATE_FAILURE_BACKOFF_MS = 60 * 1000;
+
 /** Drop the in-memory cache (used by the tests and by nothing else). */
 export function resetRateCache(): void {
   rateCache = null;
+  failureBackoffUntil = 0;
 }
 
 /**
@@ -285,11 +351,15 @@ export function resetRateCache(): void {
  * malformed body — throws, and the caller falls through to the cache and
  * then to the fallback. It never rejects the page.
  */
-async function fetchLiveRate(fetchFn: FetchFn, now: () => number): Promise<CachedRate> {
+async function fetchLiveRate(
+  fetchFn: FetchFn,
+  now: () => number,
+  endpoint: string,
+): Promise<CachedRate> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RATE_TIMEOUT_MS);
   try {
-    const response = await fetchFn(RATE_ENDPOINT, {
+    const response = await fetchFn(endpoint, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
@@ -335,13 +405,24 @@ export async function getRate(options: RateOptions = {}): Promise<RateInfo> {
     return { rate: rateCache.rate, updatedAt: rateCache.updatedAt, source: 'cache' };
   }
 
+  // The last live attempt failed and the backoff has not expired: answer
+  // from the cache (or the fallback) instead of paying the timeout again.
+  if (now() < failureBackoffUntil) {
+    if (rateCache) {
+      return { rate: rateCache.rate, updatedAt: rateCache.updatedAt, source: 'cache' };
+    }
+    return { rate: 0, updatedAt: null, source: 'fallback' };
+  }
+
   try {
-    const live = await fetchLiveRate(fetchFn, now);
+    const live = await fetchLiveRate(fetchFn, now, options.endpoint ?? envRateEndpoint());
     rateCache = live;
+    failureBackoffUntil = 0;
     return { rate: live.rate, updatedAt: live.updatedAt, source: 'live' };
   } catch {
     // The service is down or answered nonsense: fall back to the last
     // known rate, and to the USD path when there is none.
+    failureBackoffUntil = now() + RATE_FAILURE_BACKOFF_MS;
     if (rateCache) {
       return { rate: rateCache.rate, updatedAt: rateCache.updatedAt, source: 'cache' };
     }
@@ -362,12 +443,20 @@ export async function getRate(options: RateOptions = {}): Promise<RateInfo> {
  *
  * Plain text, never a link: the rate service is not part of the store's
  * navigation.
+ *
+ * `displayRate` is the rate the page actually PRINTS prices with. It can
+ * differ from `info.rate` when the operator switched the COP display off
+ * (`EXCHANGE_RATE_COP=0`): the store then keeps the USD prices and says
+ * so, without pretending the rate is missing.
  */
-export function rateNote(info: RateInfo): string {
-  if (!usableRate(info.rate)) {
+export function rateNote(info: RateInfo, displayRate?: number): string {
+  const shown = displayRate === undefined ? info.rate : displayRate;
+  if (!usableRate(shown)) {
+    // The rate may exist but be switched off: say which it is.
+    if (usableRate(info.rate)) return 'Precios en USD — tasa del día no aplicada';
     return 'Precios en USD — tasa no disponible';
   }
-  const rate = formatRate(info.rate);
+  const rate = formatRate(shown);
   const date = formatRateDate(info.updatedAt ?? '');
   const head = `Tasa del día: 1 USD = ${rate} COP`;
   return date ? `${head} · actualizada el ${date}` : head;

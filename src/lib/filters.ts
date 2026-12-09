@@ -175,6 +175,11 @@ export function genderQuery(baseQuery: string, gender: GenderFilter): string {
  * Sort items by their numeric price. Items without a usable numeric price
  * always trail the priced ones (they cannot be ordered), and the sort is
  * stable, so equal prices keep the order eBay returned them in.
+ *
+ * The ORDER is always computed on the raw numeric USD value — NEVER on the
+ * rounded COP string the storefront displays. The peso figure is a display
+ * projection of this number, so ordering by it would tie items whose real
+ * prices differ and would make the order the customer sees untruthful.
  */
 export function sortItemsByPrice<T extends { price?: { value?: string | null } | null }>(
   items: readonly T[],

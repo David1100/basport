@@ -12,11 +12,17 @@ import VariationOptions from '../../components/VariationOptions.astro';
 import WhatsAppButton from '../../components/WhatsAppButton.astro';
 import {
   explainEbayError,
-  formatPrice,
   getItem,
   mapCondition,
   type ItemDetailView,
 } from '../../lib/ebay';
+import {
+  envCopEnabled,
+  formatCopRange,
+  formatPriceForDisplay,
+  getRate,
+  rateNote,
+} from '../../lib/currency';
 import { sizeLabel } from '../../lib/size';
 import { fetchVariationGroup, type VariationMatrix } from '../../lib/variations';
 import { buildVariationMatrix } from '../../lib/variations';
@@ -64,7 +70,18 @@ if (item?.itemGroupId) {
   }
 }
 
-const price = item ? formatPrice(item.price) : null;
+// The COP-per-USD rate, resolved ONCE, server-side (the rate service is
+// never called from the browser; the value is baked into the rendered
+// HTML). A failure degrades to rate 0 → the page shows the real USD
+// prices and the footer note says so.
+const rateInfo = await getRate();
+const rate = envCopEnabled() ? rateInfo.rate : 0;
+// The rate note printed right under the price: "Tasa del día: 1 USD =
+// 3.509 COP · actualizada el 9 de diciembre de 2026" — or, with no rate,
+// "Precios en USD — tasa no disponible". Plain text, never a link.
+const rateNoteText = rateNote(rateInfo, rate);
+
+const price = item ? formatPriceForDisplay(item.price, rate) : null;
 const size = item?.size ?? null;
 const shippingCost = item?.shipping ? Number.parseFloat(item.shipping.value) : NaN;
 const shippingText = !item
@@ -73,7 +90,7 @@ const shippingText = !item
     ? 'No indicado'
     : Number.isFinite(shippingCost) && shippingCost === 0
       ? 'Envío gratis'
-      : (formatPrice(item.shipping) ?? 'No indicado');
+      : formatPriceForDisplay(item.shipping, rate);
 
 /**
  * The discount eBay reports in `marketingPrice`. Without it the page
@@ -84,7 +101,8 @@ const hasDiscount =
   item.discountPercentage > 0 &&
   item.originalPrice !== undefined;
 const discountPercentage = hasDiscount ? item!.discountPercentage! : null;
-const originalPrice = hasDiscount ? formatPrice(item!.originalPrice) : null;
+// The pre-discount price in the SAME currency as the selling price.
+const originalPrice = hasDiscount ? formatPriceForDisplay(item!.originalPrice, rate) : null;
 
 // The variation the visitor is reading, matched against the group's chips.
 const currentSizeLabel = size ? sizeLabel(size) : undefined;
@@ -119,18 +137,21 @@ for (const combination of matrix?.combinations ?? []) {
 // navigation). Hidden entirely while WHATSAPP_NUMBER is unset: the page
 // never renders a dead order button. Size label arrives pre-formatted
 // ("US 9.5" when the system is known), color as the seller's raw value,
-// price as the raw numeric string ("24.00").
+// and the price AS DISPLAYED on the page (pesos when the rate is
+// available) so the customer quotes the figure they just read.
 const waLink = item
   ? buildWhatsAppLink(getWhatsAppNumber(), {
       title: item.title,
       size: currentSizeLabel,
       color: currentColor,
-      price: item.price?.value,
+      price: item.price ? price ?? undefined : undefined,
     })
   : null;
 
-// Price range across the group's in-stock variations — only when the
-// options actually differ in price.
+// Price range across the group's variations — only when the options
+// actually differ in price. The bounds are the RAW USD numbers (the
+// comparison always runs on the numeric value, never on a rounded COP
+// string); only the PRINTING is converted.
 const prices = (matrix?.combinations ?? [])
   .map((combination) => combination.price?.value)
   .filter((value): value is string => typeof value === 'string')
@@ -140,7 +161,8 @@ const priceMin = prices.length > 0 ? Math.min(...prices) : null;
 const priceMax = prices.length > 0 ? Math.max(...prices) : null;
 const priceRangeText =
   priceMin !== null && priceMax !== null && priceMin !== priceMax
-    ? `USD ${priceMin} – ${priceMax}`
+    ? (formatCopRange(priceMin, priceMax, rate) ??
+      `USD ${priceMin} – ${priceMax}`)
     : null;
 
 // Curated aspect names → es-CO fact labels. Values are seller data and stay
@@ -227,6 +249,9 @@ const facts = item
                   <s class="item-original-value">{originalPrice}</s>
                 </p>
               )}
+              {/* The exchange rate, right where the price is read. Plain
+                  text — the rate service is never linked. */}
+              <p class="item-rate-note">{rateNoteText}</p>
               {matrix && (
                 <VariationOptions
                   matrix={matrix}
@@ -421,6 +446,18 @@ const facts = item
     font-variant-numeric: tabular-nums;
     font-size: var(--text-sm);
     color: var(--ink-soft);
+  }
+
+  /* The rate note under the price: discreet, monochrome, small. It tells
+     the customer WHY the price is what it is (the day's exchange rate),
+     and it is plain text — no link, no icon, no accent. */
+  .item-rate-note {
+    margin-top: 0.45rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
   }
 
   /* eBay/provider error strings stay verbatim in English; the Spanish copy

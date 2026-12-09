@@ -19,6 +19,7 @@ import {
 } from '../lib/ebay';
 import { parseSellerSelection } from '../lib/sellers';
 import { storeDisplayNames } from '../lib/stores';
+import { envCopEnabled, getRate } from '../lib/currency';
 import {
   aspectFilterParam,
   buildFilterParams,
@@ -129,6 +130,13 @@ if (q && !failure) {
     failure = explainEbayError(err);
   }
 }
+
+// The COP-per-USD rate, resolved ONCE, server-side (the rate service is
+// never called from the browser). The price ORDER below is computed
+// upstream on the numeric USD value — the rounded COP string never takes
+// part in a comparison.
+const rateInfo = await getRate();
+const rate = envCopEnabled() ? rateInfo.rate : 0;
 
 // The serialized filters: every link and every page carries them.
 const filterParams = buildFilterParams(filters);
@@ -241,7 +249,7 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
                 : ', no sobre todo el catálogo.'}
             </p>
           )}
-          <ProductGrid items={result.items} />
+          <ProductGrid items={result.items} rate={rate} />
           <Pagination
             q={q}
             offset={offset}

@@ -982,7 +982,29 @@ export function stripHtml(html: string): string {
 /* Display + error helpers used by pages                               */
 /* ------------------------------------------------------------------ */
 
-/** Format a price for display (en-US, currency style) or null when absent. */
+/**
+ * The numeric amount of a price view, or null when it carries no usable
+ * number.
+ *
+ * The storefront DISPLAYS the prices in Colombian pesos (see
+ * src/lib/currency.ts), but every computation — the server-side price
+ * order, the variation price range — runs on this raw USD value. The
+ * rounded COP string is NEVER used to compare or to sort anything.
+ */
+export function priceAmount(price: PriceView | null | undefined): number | null {
+  const value = (price?.value ?? '').trim();
+  if (!value) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+/**
+ * Format a price for display (en-US, currency style) or null when absent.
+ *
+ * This is the USD path, kept for the places that still need it (the
+ * fallback when no exchange rate is available). The COP path lives in
+ * src/lib/currency.ts.
+ */
 export function formatPrice(price: PriceView | null | undefined): string | null {
   const value = (price?.value ?? '').trim();
   if (!value) return null;

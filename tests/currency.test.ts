@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  envCopEnabled,
+  envOverrideRate,
+  envRateEndpoint,
   formatCop,
   formatCopRange,
+  formatPriceForDisplay,
   formatRate,
   formatRateDate,
   formatUsd,
   getRate,
   parseRatePayload,
+  RATE_ENDPOINT,
   rateNote,
   resetRateCache,
   type RateInfo,
@@ -138,6 +143,28 @@ describe('formatCopRange', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* formatPriceForDisplay — the one price formatter the UI uses        */
+/* ------------------------------------------------------------------ */
+
+describe('formatPriceForDisplay', () => {
+  it('shows Colombian pesos when a rate is available', () => {
+    expect(formatPriceForDisplay({ value: '42.32', currency: 'USD' }, 3509.311257)).toBe(
+      '$148.514',
+    );
+  });
+
+  it('falls back to the real USD price when there is no rate', () => {
+    expect(formatPriceForDisplay({ value: '42.32', currency: 'USD' }, 0)).toBe('$42.32');
+  });
+
+  it('shows the placeholder when the listing has no price', () => {
+    expect(formatPriceForDisplay(null, 3509)).toBe('Precio a consultar');
+    expect(formatPriceForDisplay({ value: '' }, 3509)).toBe('Precio a consultar');
+    expect(formatPriceForDisplay({ value: 'no es un número' }, 3509)).toBe('Precio a consultar');
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* rateNote                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -162,6 +189,12 @@ describe('rateNote', () => {
     expect(rateNote({ rate: 0, updatedAt: null, source: 'fallback' })).toBe(
       'Precios en USD — tasa no disponible',
     );
+  });
+
+  it('says the rate was not applied when the COP display is switched off', () => {
+    expect(
+      rateNote({ rate: 3509.311257, updatedAt: null, source: 'live' }, 0),
+    ).toBe('Precios en USD — tasa del día no aplicada');
   });
 
   it('never contains a URL (the note is plain text, never a link)', () => {
@@ -256,7 +289,7 @@ describe('getRate', () => {
     expect(result.source).toBe('live');
     expect(result.rate).toBe(3509.311257);
     expect(result.updatedAt).toBe('Wed, 09 Dec 2026 00:02:32 +0000');
-    expect(fetchFn.mock.calls[0][0]).toBe(RATE_URL);
+    expect((fetchFn.mock.calls[0] as unknown[])[0]).toBe(RATE_URL);
   });
 
   it('serves the cached rate on the second call without a second fetch', async () => {
@@ -326,6 +359,33 @@ describe('getRate', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it('does not retry the dead service on a second call within the backoff', async () => {
+    resetRateCache();
+    const fetchFn = vi.fn(async () => {
+      throw new Error('network down');
+    });
+    const now = 1_700_000_000_000;
+    const first = await getRate({ fetchFn: fetchFn as never, nowFn: () => now });
+    const second = await getRate({ fetchFn: fetchFn as never, nowFn: () => now + 1000 });
+    expect(first.source).toBe('fallback');
+    expect(second.source).toBe('fallback');
+    // ONE network attempt for the whole backoff window: a page that
+    // resolves the rate twice (prices + note) must not pay the timeout
+    // twice when the service is down.
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries the service once the backoff has expired', async () => {
+    resetRateCache();
+    const fetchFn = vi.fn(async () => {
+      throw new Error('network down');
+    });
+    const now = 1_700_000_000_000;
+    await getRate({ fetchFn: fetchFn as never, nowFn: () => now });
+    await getRate({ fetchFn: fetchFn as never, nowFn: () => now + 61 * 1000 });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('exposes the rate info shape the UI needs', async () => {
     resetRateCache();
     const info: RateInfo = await getRate({
@@ -334,5 +394,61 @@ describe('getRate', () => {
       }) as never,
     });
     expect(Object.keys(info).sort()).toEqual(['rate', 'source', 'updatedAt']);
+  });
+
+  it('calls the endpoint it is given (the operator can point it elsewhere)', async () => {
+    resetRateCache();
+    const fetchFn = vi.fn(async () => jsonResponse({ result: 'success', rates: { COP: 3509 } }));
+    await getRate({
+      fetchFn: fetchFn as never,
+      endpoint: 'https://rates.example.test/latest',
+    });
+    expect((fetchFn.mock.calls[0] as unknown[])[0]).toBe('https://rates.example.test/latest');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* env helpers                                                         */
+/* ------------------------------------------------------------------ */
+
+describe('envOverrideRate', () => {
+  it('reads a manual rate from the server environment value', () => {
+    expect(envOverrideRate('3509.311257')).toBe(3509.311257);
+    expect(envOverrideRate(' 3509 ')).toBe(3509);
+  });
+
+  it('ignores an absent or unusable manual rate', () => {
+    expect(envOverrideRate(undefined)).toBeUndefined();
+    expect(envOverrideRate('')).toBeUndefined();
+    expect(envOverrideRate('0')).toBeUndefined();
+    expect(envOverrideRate('muchos')).toBeUndefined();
+  });
+});
+
+describe('envCopEnabled', () => {
+  it('is ON by default (the user asked for pesos)', () => {
+    expect(envCopEnabled(undefined)).toBe(true);
+    expect(envCopEnabled('')).toBe(true);
+    expect(envCopEnabled('1')).toBe(true);
+  });
+
+  it('is OFF when the switch is explicitly falsy', () => {
+    expect(envCopEnabled('0')).toBe(false);
+    expect(envCopEnabled('false')).toBe(false);
+    expect(envCopEnabled('no')).toBe(false);
+    expect(envCopEnabled('off')).toBe(false);
+  });
+});
+
+describe('envRateEndpoint', () => {
+  it('defaults to the free daily endpoint', () => {
+    expect(envRateEndpoint(undefined)).toBe(RATE_ENDPOINT);
+    expect(envRateEndpoint('')).toBe(RATE_ENDPOINT);
+  });
+
+  it('uses the configured endpoint when there is one', () => {
+    expect(envRateEndpoint('https://rates.example.test/latest')).toBe(
+      'https://rates.example.test/latest',
+    );
   });
 });

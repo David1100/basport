@@ -1,21 +1,27 @@
 ---
 // Grid of listings. The stagger delay is capped so long result pages never
 // wait on their own animation.
+//
+// The `rate` (COP per USD) is resolved once per page, server-side, and
+// threaded down to every card: the cards display pesos without ever
+// calling the rate service themselves.
 import ProductCard from './ProductCard.astro';
 import type { SearchItemView } from '../lib/ebay';
 
 interface Props {
   items: SearchItemView[];
+  /** Colombian pesos per 1 USD. 0 → the cards show the USD price. */
+  rate?: number;
 }
 
-const { items } = Astro.props;
+const { items, rate = 0 } = Astro.props;
 ---
 
 <ul class="product-grid">
   {
     items.map((item, index) => (
       <li class="product-grid-cell rise" style={`--i:${Math.min(index, 11)}`}>
-        <ProductCard item={item} index={index} />
+        <ProductCard item={item} index={index} rate={rate} />
       </li>
     ))
   }

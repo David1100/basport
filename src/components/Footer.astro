@@ -2,7 +2,23 @@
 // Colophon: the fine print, printed black like the sport-retail genre.
 // Black ground, white text, neutral gray tints — text-only by hard rule,
 // no link here may navigate the customer to eBay or any external page.
+//
+// The RATE NOTE lives here: the footer is on every page, so the exchange
+// rate the prices were converted with is always visible — "Tasa del día:
+// 1 USD = 3.509 COP · actualizada el 9 de diciembre de 2026". It is PLAIN
+// TEXT: the rate service is not part of the store's navigation, and the
+// service itself is never called from the browser.
+//
+// The rate is resolved HERE, server-side. The page frontmatter resolves the
+// same value for the price conversion; both calls hit the same in-memory
+// cache, so a request costs at most ONE call to the rate service.
+import { envCopEnabled, getRate, rateNote } from '../lib/currency';
+
 const year = new Date().getFullYear();
+
+const rateInfo = await getRate();
+const displayRate = envCopEnabled() ? rateInfo.rate : 0;
+const note = rateNote(rateInfo, displayRate);
 ---
 
 <footer class="colophon">
@@ -15,6 +31,7 @@ const year = new Date().getFullYear();
     <p class="colophon-line">
       Los productos mostrados provienen del marketplace de eBay. Sitio no afiliado a eBay.
     </p>
+    <p class="colophon-rate">{note}</p>
     <p class="colophon-line colophon-fine">© {year} Basport — Buenos Aires Sport · Hecho con Astro.</p>
   </div>
 </footer>
@@ -47,6 +64,20 @@ const year = new Date().getFullYear();
     font-size: var(--text-sm);
     /* Dark-surface-only neutrals (no blue tints in the footer). */
     color: #a3a3a3;
+  }
+
+  /* The rate note: discreet, monochrome, always visible. It is TEXT — no
+     link, no icon, no blue accent: on a black ground it reads like the
+     fine print it is, while telling the customer why the price is what
+     it is. */
+  .colophon-rate {
+    margin-bottom: 0.7rem;
+    max-width: 44rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #8f8f8f;
   }
 
   .colophon-fine {

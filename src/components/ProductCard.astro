@@ -5,7 +5,15 @@
 // The card links go to the LOCAL detail page — the only off-site element
 // is the optional WhatsApp order link (wa.me, the user-requested order
 // channel). Links are never nested: photo and title are separate <a>s.
-import { formatPrice, mapCondition, type SearchItemView } from '../lib/ebay';
+//
+// PRICES: the listing price arrives in USD and is DISPLAYED in Colombian
+// pesos (the store sells in Colombia). The `rate` prop is the COP-per-USD
+// rate resolved SERVER-SIDE by the page; 0 means "no rate available" and
+// the card falls back to the real USD price. The conversion always runs on
+// the numeric USD value — never on a rounded string — and the ORDERING is
+// decided upstream on that same numeric USD value.
+import { mapCondition, type SearchItemView } from '../lib/ebay';
+import { formatPriceForDisplay } from '../lib/currency';
 import { sizeLabel } from '../lib/size';
 import { buildWhatsAppLink, getWhatsAppNumber } from '../lib/whatsapp';
 import WhatsAppButton from './WhatsAppButton.astro';
@@ -13,12 +21,14 @@ import WhatsAppButton from './WhatsAppButton.astro';
 interface Props {
   item: SearchItemView;
   index?: number;
+  /** Colombian pesos per 1 USD. 0 → the card shows the USD price. */
+  rate?: number;
 }
 
-const { item, index = 0 } = Astro.props;
+const { item, index = 0, rate = 0 } = Astro.props;
 
 const detailHref = item.id ? `/item/${encodeURIComponent(item.id)}` : null;
-const price = formatPrice(item.price);
+const price = formatPriceForDisplay(item.price, rate);
 const condition = mapCondition(item.condition) ?? 'Condición no indicada';
 const shippingCost = item.shipping ? Number.parseFloat(item.shipping.value) : NaN;
 const shippingText =
@@ -26,7 +36,7 @@ const shippingText =
     ? null
     : Number.isFinite(shippingCost) && shippingCost === 0
       ? 'Envío gratis'
-      : `Envío ${formatPrice(item.shipping) ?? 'a consultar'}`;
+      : `Envío ${formatPriceForDisplay(item.shipping, rate)}`;
 const meta = [
   item.sellerName ? `por ${item.sellerName}` : 'por vendedor desconocido',
   item.itemLocation,
@@ -52,15 +62,19 @@ const hasDiscount =
   item.discountPercentage > 0 &&
   item.originalPrice !== undefined;
 const discountPercentage = hasDiscount ? item.discountPercentage! : null;
-const originalPrice = hasDiscount ? formatPrice(item.originalPrice) : null;
+// The pre-discount price is shown in the SAME currency as the selling
+// price — the struck figure is converted with the same rate.
+const originalPrice = hasDiscount ? formatPriceForDisplay(item.originalPrice, rate) : null;
 
 // Compact order link: hidden entirely while WHATSAPP_NUMBER is unset —
-// the store never renders a dead wa.me button.
+// the store never renders a dead wa.me button. The message carries the
+// price AS DISPLAYED (pesos when the rate is available), so the customer
+// quotes the figure they just read on the card.
 const waHref = item.title
   ? buildWhatsAppLink(getWhatsAppNumber(), {
       title: item.title,
       size: item.size ? sizeLabel(item.size) : undefined,
-      price: item.price?.value,
+      price: item.price ? price : undefined,
     })
   : null;
 ---

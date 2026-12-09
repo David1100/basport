@@ -15,6 +15,11 @@
  * uppercase micro-labels, 44px tap targets, and the current combination
  * is an ink fill (the same "selected" language as the pagination's
  * current page and the filter panel's selected chip).
+ *
+ * PRICES: the chips themselves print no price — the per-combination price
+ * lives in the "Precios según talla y color" range on the detail page,
+ * which converts the group's RAW USD bounds to pesos. The discount
+ * percentage on a chip is the one eBay reported, printed as-is.
  */
 import type { VariationCombination, VariationMatrix } from '../lib/variations';
 
