@@ -29,6 +29,7 @@ import {
   mapAdditionalImages,
   mapMarketingPrice,
   resolveConfig,
+  sanitizeImageUrl,
   searchHeaders,
   type EbayOptions,
   type PriceView,
@@ -285,7 +286,7 @@ export function buildVariationMatrix(groupResponse: unknown): VariationMatrix {
 
     const discount = mapMarketingPrice(variation.marketingPrice);
     const additionalImages = mapAdditionalImages(variation.additionalImages);
-    const imageUrl = asString(asRecord(variation.image)?.imageUrl);
+    const imageUrl = sanitizeImageUrl(asRecord(variation.image)?.imageUrl);
     pushImage(imageUrl);
     for (const image of additionalImages) pushImage(image);
 

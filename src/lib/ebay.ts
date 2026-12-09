@@ -539,12 +539,80 @@ export function mapMarketingPrice(value: unknown): DiscountView | null {
   return { originalPrice, discountPercentage: Math.round(percentage), discountAmount };
 }
 
+/**
+ * Repair a malformed image URL.
+ *
+ * Some sellers (notably the official adidas store) publish listings whose
+ * `image.imageUrl` repeats the file name at the end of the path, e.g.
+ *   …/ID8754_00_plp_standard.jpgID8754_00_plp_standard.jpg
+ * That URL 404s, so the product shows up without a photo. When the trailing
+ * segment repeats the previous file name, the first one is the real file.
+ */
+export function sanitizeImageUrl(value: unknown): string | null {
+  const url = asString(value);
+  if (!url) return null;
+
+  // The repeated file name may be glued to another name ("a.jpgID8754_x.jpg"),
+  // so compare against the LAST path segment instead of the whole URL.
+  const withoutQuery = url.split(/[?#]/)[0] ?? url;
+  const segments = withoutQuery.split('/');
+  const file = segments[segments.length - 1] ?? '';
+  const extension = file.match(/\.(jpe?g|png|webp|gif|avif)$/i)?.[1];
+  if (!extension) return url;
+
+  // Strip the extension and look for a duplicated chunk inside the stem.
+  const stem = file.slice(0, -extension.length);
+  const inner = stem.match(/^(.*?\.(?:jpe?g|png|webp|gif|avif))(.*)$/i);
+  if (inner) {
+    const first = inner[1];
+    const second = inner[2];
+    // "a.jpg" + "a." → the tail repeats the head (the extension was already
+    // stripped from the stem, so the tail carries it without the dot).
+    if (second.length > 0 && `${second}${extension}` === first) {
+      segments[segments.length - 1] = first;
+      return segments.join('/');
+    }
+    // The stem itself may repeat without an inner extension:
+    // "ID8754_00_plp_standardID8754_00_plp_standard".
+    const half = Math.floor(stem.length / 2);
+    if (stem.length % 2 === 0 && stem.slice(0, half) === stem.slice(half)) {
+      segments[segments.length - 1] = `${stem.slice(0, half)}${extension}`;
+      return segments.join('/');
+    }
+    return url;
+  }
+  return url;
+}
+
+/**
+ * The listing's origin as a readable line, e.g. "Spartanburg, South Carolina
+ * (EE.UU.)". eBay sends an OBJECT ({city, stateOrProvince, country}), not a
+ * string — reading it as a string yields nothing, which is why the detail
+ * page used to show "No indicada" for every product.
+ */
+export function mapItemLocation(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text ? text : null;
+  }
+  const rec = asRecord(value);
+  if (!rec) return null;
+
+  const city = asString(rec.city);
+  const region = asString(rec.stateOrProvince);
+  const country = asString(rec.country);
+  const place = [city, region].filter((part) => part && part.length > 0).join(', ');
+  const countryText = country === 'US' ? 'EE.UU.' : country;
+  const label = [place, countryText].filter((part) => part && part.length > 0).join(' · ');
+  return label.length > 0 ? label : null;
+}
+
 /** The image URLs of an `additionalImages` array, in order, deduplicated. */
 export function mapAdditionalImages(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const urls: string[] = [];
   for (const entry of value) {
-    const url = asString(asRecord(entry)?.imageUrl);
+    const url = sanitizeImageUrl(asRecord(entry)?.imageUrl);
     if (url && !urls.includes(url)) urls.push(url);
   }
   return urls;
@@ -626,10 +694,10 @@ export function mapSummary(summary: unknown): SearchItemView | null {
     id,
     title,
     price: asPrice(rec.price),
-    imageUrl: asString(asRecord(rec.image)?.imageUrl),
+    imageUrl: sanitizeImageUrl(asRecord(rec.image)?.imageUrl),
     itemWebUrl: asString(rec.itemWebUrl),
     condition: asString(rec.condition),
-    itemLocation: asString(rec.itemLocation),
+    itemLocation: mapItemLocation(rec.itemLocation),
     sellerName: asString(asRecord(rec.seller)?.username),
     shipping: asShipping(rec.shippingOptions),
     quantity: asQuantity(rec.estimatedAvailableQuantity),
@@ -945,8 +1013,13 @@ const CONDITION_ES: Record<string, string> = {
   'new': 'Nuevo',
   'like new': 'Como nuevo',
   'new with defects': 'Nuevo con defectos',
+  'new with box': 'Nuevo con caja',
+  'new without box': 'Nuevo sin caja',
+  'new other': 'Nuevo (otro estado)',
   'pre-owned': 'Usado',
   'used': 'Usado',
+  'for parts or not working': 'Para repuestos o no funciona',
+  'refurbished': 'Reacondicionado',
   'unspecified': 'Sin especificar',
 };
 

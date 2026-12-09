@@ -10,13 +10,69 @@ import {
   getSearchPage,
   getSearchPageSorted,
   mapCondition,
+  mapItemLocation,
   parseTokenResponse,
+  sanitizeImageUrl,
   stripHtml,
   type EbayEnvConfig,
   type FetchFn,
 } from '../src/lib/ebay';
 import { parseSellerSelection } from '../src/lib/sellers';
 import { sortItemsByPrice } from '../src/lib/filters';
+
+describe('sanitizeImageUrl', () => {
+  it('repairs a file name glued to a duplicate of itself', () => {
+    // The official adidas store publishes listings whose image URL repeats the
+    // file name: "…/ID8754_00_plp_standard.jpgID8754_00_plp_standard.jpg".
+    expect(
+      sanitizeImageUrl(
+        'https://assets.adidas.com/images/3129899d6c004987a6c15f49bb86808e_9366/ID8754_00_plp_standard.jpgID8754_00_plp_standard.jpg',
+      ),
+    ).toBe(
+      'https://assets.adidas.com/images/3129899d6c004987a6c15f49bb86808e_9366/ID8754_00_plp_standard.jpg',
+    );
+  });
+
+  it('leaves a normal URL untouched', () => {
+    expect(sanitizeImageUrl('https://i.ebayimg.com/images/g/K9oAAeSw31hrEbqw/s-l1600.jpg')).toBe(
+      'https://i.ebayimg.com/images/g/K9oAAeSw31hrEbqw/s-l1600.jpg',
+    );
+    expect(
+      sanitizeImageUrl('https://assets.adidas.com/images/w_840,h_840/ID8760_03_standard.jpg'),
+    ).toBe('https://assets.adidas.com/images/w_840,h_840/ID8760_03_standard.jpg');
+  });
+
+  it('keeps the query string intact', () => {
+    expect(sanitizeImageUrl('https://i.ebayimg.com/images/g/abc/s-l500.jpg?w=500')).toBe(
+      'https://i.ebayimg.com/images/g/abc/s-l500.jpg?w=500',
+    );
+  });
+
+  it('returns null for a missing value', () => {
+    expect(sanitizeImageUrl(undefined)).toBeNull();
+    expect(sanitizeImageUrl('')).toBeNull();
+  });
+});
+
+describe('mapItemLocation', () => {
+  it('reads the location object eBay actually sends', () => {
+    expect(
+      mapItemLocation({
+        city: 'Spartanburg',
+        stateOrProvince: 'South Carolina',
+        postalCode: '293**',
+        country: 'US',
+      }),
+    ).toBe('Spartanburg, South Carolina · EE.UU.');
+  });
+
+  it('falls back gracefully', () => {
+    expect(mapItemLocation({ country: 'US' })).toBe('EE.UU.');
+    expect(mapItemLocation(null)).toBeNull();
+    expect(mapItemLocation('')).toBeNull();
+    expect(mapItemLocation('Madrid, España')).toBe('Madrid, España');
+  });
+});
 
 const CONFIG: EbayEnvConfig = {
   clientId: 'test-client',
