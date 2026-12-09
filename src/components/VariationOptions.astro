@@ -1,91 +1,145 @@
 ---
-// Variation matrix for a listing group: every size and color the seller
-// defined across the item group, as display-only shadcn Badge chips
-// (server-rendered React — no links, no handlers, no client JS; the page
-// prints the option sheet, it does not navigate anywhere). Variants:
-// available = default (deep-blue fill), out-of-stock = outline + strike +
-// title="Agotado", the current variation's options add the accent ring.
-// eBay aspect values are seller data and stay untouched; the only copy
-// here is neutral es-CO.
-import { Badge } from '@/components/ui/badge';
-import { sizeLabel } from '../lib/size';
-import type { VariationSummary } from '../lib/variations';
+/**
+ * The SELECTABLE variation matrix of a listing group.
+ *
+ * Every chip is a real link to that combination's own detail page
+ * (`/item/<itemId>`), so picking a size and a colorway is a normal
+ * navigation: ZERO client JavaScript, no hydration, no state machine.
+ *
+ * The grid is built from the group's combinations (the live group carries
+ * one variation per size × colorway). A combination the group does NOT
+ * have is rendered dimmed and NOT linked, so the customer never clicks
+ * into a listing that does not exist.
+ *
+ * Aesthetic: monochrome sport-retail — square chips, hairline borders,
+ * uppercase micro-labels, 44px tap targets, and the current combination
+ * is an ink fill (the same "selected" language as the pagination's
+ * current page and the filter panel's selected chip).
+ */
+import type { VariationCombination, VariationMatrix } from '../lib/variations';
 
 interface Props {
-  sizes?: VariationSummary['sizes'];
-  colors?: VariationSummary['colors'];
-  /** Display label of the current variation's size, e.g. "US 10.5". */
+  /** The selectable matrix of the group. */
+  matrix: VariationMatrix;
+  /** The item id the visitor is currently reading. */
+  currentItemId?: string;
+  /** The display label of the current size, e.g. "US 9.5". */
   currentSize?: string;
-  /** Raw seller color of the current variation. */
-  currentColor?: string;
+  /** The raw colorway of the current variation. */
+  currentColorway?: string;
 }
 
-const { sizes = [], colors = [], currentSize, currentColor } = Astro.props;
+const { matrix, currentItemId, currentSize, currentColorway } = Astro.props;
 
 const currentSizeNormalized = (currentSize ?? '').trim().toLowerCase();
-const currentColorNormalized = (currentColor ?? '').trim().toLowerCase();
+const currentColorwayNormalized = (currentColorway ?? '').trim().toLowerCase();
 
-// shadcn Badge variants: deep-blue fill for in-stock options, outline for
-// the sold-out ones (plus the strike and the title, kept from the original).
-const chipClassFor = (current: boolean, inStock: boolean) =>
-  [
-    'variation-chip',
-    current && 'variation-chip--current',
-    !inStock && 'variation-chip--sold-out',
-  ]
-    .filter(Boolean)
-    .join(' ');
+/** The href of a combination: the detail page of that exact variation. */
+const hrefFor = (combination: VariationCombination): string =>
+  `/item/${encodeURIComponent(combination.itemId)}`;
+
+/** The combination of a size × a colorway, when the group has one. */
+const combinationFor = (size: string, colorway: string): VariationCombination | undefined =>
+  matrix.combinations.find((c) => c.size === size && c.colorway === colorway);
+
+/** Is this size the one the visitor is reading? */
+const isCurrentSize = (size: string): boolean =>
+  currentSizeNormalized !== '' && size.toLowerCase() === currentSizeNormalized;
+
+/** Is this colorway the one the visitor is reading? */
+const isCurrentColorway = (colorway: string): boolean =>
+  currentColorwayNormalized !== '' && colorway.trim().toLowerCase() === currentColorwayNormalized;
+
+/** The current combination is the one whose item id matches the URL. */
+const isCurrentCombination = (combination: VariationCombination): boolean =>
+  currentItemId !== undefined && combination.itemId === currentItemId;
+
+/**
+ * The colorway of the CURRENT variation, so the size chips of the current
+ * colorway are marked as the active ones (the shopper sees which sizes
+ * exist in the colorway they are looking at).
+ */
+const activeColorway = isCurrentColorway
+  ? matrix.combinations.find((c) => c.itemId === currentItemId)?.colorway
+  : undefined;
+
+/** A colorway is "active" when it is the current one. */
+const colorwayActive = (colorway: string): boolean => isCurrentColorway(colorway);
+
+/** The size chips of a colorway: the ones the group has, plus the missing. */
+const sizesFor = (colorway: string) =>
+  matrix.sizes.map((size) => ({
+    size,
+    combination: combinationFor(size.value, colorway),
+  }));
+
+/** How many combinations of the group exist for a size. */
+const combinationCountFor = (size: string): number =>
+  matrix.combinations.filter((c) => c.size === size).length;
 ---
 
 {
-  sizes.length > 0 && (
-    <section class="variations" aria-label="Tallas disponibles">
-      <h2 class="variations-kicker">Tallas disponibles</h2>
-      <ul class="variation-chips">
-        {sizes.map((size) => {
-          const label = sizeLabel(size);
-          const current =
-            currentSizeNormalized !== '' &&
-            label.trim().toLowerCase() === currentSizeNormalized;
-          return (
-            <li>
-              <Badge
-                variant={size.inStock ? 'default' : 'outline'}
-                className={chipClassFor(current, size.inStock)}
-                title={!size.inStock ? 'Agotado' : undefined}
-              >
-                {label}
-              </Badge>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  )
-}
+  matrix.combinations.length > 0 && (
+    <section class="variations" aria-label="Variantes del producto">
+      <h2 class="variations-kicker">Variantes</h2>
 
-{
-  colors.length > 0 && (
-    <section class="variations" aria-label="Colores disponibles">
-      <h2 class="variations-kicker">Colores disponibles</h2>
-      <ul class="variation-chips">
-        {colors.map((color) => {
-          const current =
-            currentColorNormalized !== '' &&
-            color.value.trim().toLowerCase() === currentColorNormalized;
-          return (
-            <li>
-              <Badge
-                variant={color.inStock ? 'default' : 'outline'}
-                className={chipClassFor(current, color.inStock)}
-                title={!color.inStock ? 'Agotado' : undefined}
+      <div class="variations-grid">
+        {matrix.colorways.map((colorway) => (
+          <div class="variation-colorway">
+            <h3 class="variation-colorway-name">
+              <span
+                class:list={['variation-colorway-label', colorwayActive(colorway.value) && 'is-current']}
               >
-                {color.value}
-              </Badge>
-            </li>
-          );
-        })}
-      </ul>
+                {colorway.value}
+              </span>
+              {colorwayActive(colorway.value) && <span class="variation-current-tag">Actual</span>}
+            </h3>
+            <ul class="variation-chips">
+              {sizesFor(colorway.value).map(({ size, combination }) => (
+                <li>
+                  {combination ? (
+                    <a
+                      class:list={[
+                        'variation-chip',
+                        'variation-chip--link',
+                        isCurrentCombination(combination) && 'variation-chip--current',
+                        !combination.available && 'variation-chip--sold-out',
+                      ]}
+                      href={hrefFor(combination)}
+                      aria-current={isCurrentCombination(combination) ? 'true' : undefined}
+                      title={
+                        combination.available
+                          ? `Ver ${size.label || size.value} en ${colorway.value}`
+                          : `${size.label || size.value} — agotado`
+                      }
+                    >
+                      <span class="variation-chip-label">{size.label || size.value}</span>
+                      {combination.discountPercentage ? (
+                        <span class="variation-chip-discount">-{combination.discountPercentage}%</span>
+                      ) : null}
+                    </a>
+                  ) : (
+                    <span
+                      class="variation-chip variation-chip--missing"
+                      title={`${size.label || size.value} no existe en ${colorway.value}`}
+                      aria-disabled="true"
+                    >
+                      <span class="variation-chip-label">{size.label || size.value}</span>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <p class="variations-note">
+        {matrix.combinations.length.toLocaleString('es-CO')}{' '}
+        {matrix.combinations.length === 1 ? 'combinación disponible' : 'combinaciones disponibles'} ·{' '}
+        {matrix.sizes.length.toLocaleString('es-CO')} tallas ×{' '}
+        {matrix.colorways.length.toLocaleString('es-CO')} colorways
+      </p>
     </section>
   )
 }
@@ -106,23 +160,73 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     color: var(--ink-soft);
   }
 
+  .variations-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  /* One block per colorway: the colorway name, then its size chips. */
+  .variation-colorway {
+    border-top: 1px solid var(--rule);
+    padding-top: 0.7rem;
+  }
+
+  .variation-colorway-name {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-soft);
+  }
+
+  .variation-colorway-label {
+    color: var(--ink-soft);
+  }
+
+  /* The colorway the visitor is reading: ink, the same language as the
+     selected chip. */
+  .variation-colorway-label.is-current {
+    color: var(--ink);
+  }
+
+  .variation-current-tag {
+    font-size: var(--text-xs);
+    letter-spacing: 0.08em;
+    color: var(--paper);
+    background: var(--ink);
+    padding: 0.05rem 0.35rem;
+    border-radius: var(--radius);
+  }
+
   .variation-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
-    margin: 0.55rem 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /* React-rendered shadcn Badge — :global() selectors. Monochrome square
-     chips: available = white with a hairline border, the current variation
-     = ink fill with white text, sold-out = gray + strike. Chips are
-     content, so they stay selectable and get no tap-target minimum. */
-  :global(.variation-chip) {
-    height: auto;
-    min-height: 1.65rem;
+  /* Square chips with a hairline border, 44px tap targets. The current
+     combination is an ink fill with white text; a sold-out combination
+     keeps the strike. */
+  .variation-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 44px;
+    min-width: 44px;
     padding: 0.25rem 0.7rem;
+    font-family: var(--font-body);
     font-weight: 500;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
@@ -130,10 +234,24 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     background: var(--paper);
     border: 1px solid var(--rule);
     border-radius: var(--radius);
-    max-width: 100%;
+    text-decoration: none;
+    white-space: nowrap;
   }
 
-  :global(.variation-chip--sold-out) {
+  .variation-chip--link {
+    cursor: pointer;
+  }
+
+  /* A combination the group does not have: dimmed, not a link. */
+  .variation-chip--missing {
+    color: var(--ink-faint);
+    background: transparent;
+    border-style: dashed;
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  .variation-chip--sold-out {
     color: var(--ink-faint);
     background: transparent;
     border-color: var(--rule);
@@ -141,12 +259,58 @@ const chipClassFor = (current: boolean, inStock: boolean) =>
     text-decoration-thickness: 1px;
   }
 
-  /* The variation the visitor is reading: ink fill, white text — the
-     strike still survives when the current option is also sold out. */
-  :global(.variation-chip--current) {
+  /* The variation the visitor is reading: ink fill, white text. */
+  .variation-chip--current {
     font-weight: 600;
     color: var(--paper);
     background: var(--ink);
     border-color: var(--ink);
+  }
+
+  .variation-chip--current.variation-chip--sold-out {
+    text-decoration: line-through;
+  }
+
+  /* The per-variation discount badge: a small ink square inside the chip. */
+  .variation-chip-discount {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 0.05rem 0.25rem;
+    color: var(--paper);
+    background: var(--ink);
+    border-radius: var(--radius);
+  }
+
+  .variation-chip--current .variation-chip-discount {
+    color: var(--ink);
+    background: var(--paper);
+  }
+
+  .variations-note {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
+    color: var(--ink-faint);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .variation-chip--link:hover {
+      border-color: var(--ink);
+      color: var(--accent-deep);
+    }
+
+    .variation-chip--current:hover {
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+  }
+
+  .variation-chip:active {
+    background: var(--wash);
+  }
+
+  .variation-chip--current:active {
+    background: #333333;
   }
 </style>

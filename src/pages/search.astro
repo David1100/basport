@@ -8,14 +8,37 @@ import Layout from '../layouts/Layout.astro';
 import SearchBar from '../components/SearchBar.astro';
 import ProductGrid from '../components/ProductGrid.astro';
 import Pagination from '../components/Pagination.astro';
+import FilterPanel from '../components/FilterPanel.astro';
 import StatusMessage from '../components/StatusMessage.astro';
-import { allowedSellers, explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
+import {
+  allowedSellers,
+  explainEbayError,
+  getRefinements,
+  getSearchPageSorted,
+  type SearchResult,
+} from '../lib/ebay';
 import { parseSellerSelection } from '../lib/sellers';
 import { storeDisplayNames } from '../lib/stores';
+import {
+  aspectFilterParam,
+  buildFilterParams,
+  distributionValues,
+  findDistribution,
+  genderQuery,
+  parseFilters,
+  type AspectValue,
+} from '../lib/filters';
 
 const DEFAULT_LIMIT = 24;
 const MAX_LIMIT = 48;
 const MAX_OFFSET = 10_000;
+
+/**
+ * The eBay category the size aspect lives in. The aspect filter REQUIRES a
+ * category id: without one eBay ignores the whole filter and silently
+ * returns the unfiltered total (live-verified).
+ */
+const SHOE_CATEGORY_ID = '15709';
 
 const params = Astro.url.searchParams;
 const q = (params.get('q') ?? '').trim();
@@ -26,11 +49,10 @@ const limit = Number.isNaN(rawLimit)
   : Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
 const offset = Number.isNaN(rawOffset) ? 0 : Math.min(Math.max(rawOffset, 0), MAX_OFFSET);
 
-// Seller scope: EBAY_SELLERS configures the allowlist; a `?sellers=` URL value
-// is sanitized against it. Raw URL input never reaches the eBay request — only
-// canonical allowlist usernames do. No `sellers` parameter → no scope at all
-// (whole marketplace, the "Otras tiendas" view). No allowlist configured →
-// the whole marketplace (exact pre-T8 behavior).
+// Seller scope: EBAY_SELLERS configures the allowlist and the store is
+// ALWAYS scoped to it — a missing `sellers` parameter means the full
+// allowlist, never the whole marketplace. A `?sellers=` URL value is
+// sanitized against the allowlist, so raw URL input never reaches eBay.
 const sellerAllowlist = allowedSellers();
 const activeSellers = parseSellerSelection(params.get('sellers'), sellerAllowlist);
 
@@ -41,17 +63,88 @@ const activeSellerNames = storeDisplayNames(activeSellers);
 let result: SearchResult | null = null;
 let failure: { title: string; detail: string } | null = null;
 
+/**
+ * The refinement distributions of the CURRENT scope: the brands and the US
+ * shoe sizes the scoped catalogue actually carries, with their match
+ * counts. They are the ONLY source of the panel's values, and they are
+ * fetched WITHOUT an aspect filter (eBay reports a degenerate distribution
+ * when the aspect filter is applied).
+ *
+ * The refinements are fetched for the BASE query (the seller-scoped one),
+ * NOT for the gender-scoped one: the panel has to keep offering every
+ * size and brand the search can reach, otherwise switching the gender
+ * would empty the panel. The GENDER lives in the query text because the
+ * shoes category has no `Department:{Women|Boys|Girls}` aspect — those
+ * values silently return the unfiltered total (the trap the live probes
+ * documented), so they would be a filter that LOOKS applied and is not.
+ */
+let brands: AspectValue[] = [];
+let sizes: AspectValue[] = [];
+let filters = parseFilters(params);
+
 if (q) {
   try {
-    result = await getSearchPage({ q, limit, offset, sellers: activeSellers });
+    const distributions = await getRefinements({
+      q,
+      sellers: activeSellers,
+    });
+    brands = distributionValues(findDistribution(distributions, 'Brand'));
+    sizes = distributionValues(findDistribution(distributions, 'US Shoe Size'));
   } catch (err) {
     failure = explainEbayError(err);
   }
 }
 
+// The filter selection is validated against the values eBay reported for
+// this scope, so a manipulated URL can never reach an upstream request.
+filters = parseFilters(params, {
+  sizes: sizes.map((entry) => entry.value),
+  brands: brands.map((entry) => entry.value),
+});
+
+// The gender narrows the query text (the only mechanism that works).
+const scopedQuery = genderQuery(q, filters.gender);
+
+// The size and the brand narrow the aspect filter. Both values come from
+// eBay's own refinement distribution (the aspect filter is case
+// SENSITIVE), so they are the exact strings eBay itself produced.
+const aspectFilters = [
+  filters.size ? aspectFilterParam(SHOE_CATEGORY_ID, 'US Shoe Size', filters.size) : null,
+  filters.brand ? aspectFilterParam(SHOE_CATEGORY_ID, 'Brand', filters.brand) : null,
+].filter((value): value is string => value !== null);
+const aspectFilter = aspectFilters.length > 0 ? aspectFilters.join(',') : undefined;
+
+// The results, with every filter applied and the order resolved.
+if (q && !failure) {
+  try {
+    result = await getSearchPageSorted({
+      q: scopedQuery,
+      limit,
+      offset,
+      sellers: activeSellers,
+      aspectFilter,
+      sort: filters.sort,
+    });
+  } catch (err) {
+    failure = explainEbayError(err);
+  }
+}
+
+// The serialized filters: every link and every page carries them.
+const filterParams = buildFilterParams(filters);
+
 const sellerParam =
   activeSellers.length > 0 ? `&sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
-const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}`;
+const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}${
+  filterParams ? `&${filterParams}` : ''
+}`;
+
+// Honest note about the price order: eBay ignores its own price sorts
+// whenever a filter is present, so the order is computed on the server over
+// a window of results — not over the whole catalogue.
+const sortedWindow = result?.sortedWindow ?? null;
+const windowExhausted = result?.windowExhausted ?? false;
+const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'precio_desc';
 ---
 
 <Layout title={q ? `“${q}” — resultados · Basport` : 'Búsqueda · Basport'}>
@@ -101,6 +194,18 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
     }
 
     {
+      q && !failure && (
+        <FilterPanel
+          filters={filters}
+          q={q}
+          brands={brands}
+          sizes={sizes}
+          sellers={activeSellers}
+        />
+      )
+    }
+
+    {
       result && result.items.length === 0 && result.total === 0 && (
         <StatusMessage
           tone="info"
@@ -127,6 +232,15 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
             {(offset + 1).toLocaleString('es-CO')}–
             {Math.min(offset + result.items.length, result.total).toLocaleString('es-CO')}
           </p>
+          {priceSortActive && sortedWindow !== null && (
+            <p class="sort-note">
+              Orden por precio calculado sobre los primeros {sortedWindow.toLocaleString('es-CO')}{' '}
+              resultados
+              {windowExhausted
+                ? ' — esta página está fuera de ese rango.'
+                : ', no sobre todo el catálogo.'}
+            </p>
+          )}
           <ProductGrid items={result.items} />
           <Pagination
             q={q}
@@ -134,6 +248,7 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
             limit={limit}
             total={result.total}
             sellers={activeSellers}
+            filterParams={filterParams}
           />
         </>
       )
@@ -168,6 +283,16 @@ const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}
   .results-total {
     color: var(--ink);
     font-weight: 700;
+  }
+
+  /* The honest note about the server-side price order: eBay ignores its
+     own price sorts when a filter is present, so the order covers a
+     window of results, not the whole catalogue. */
+  .sort-note {
+    margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
+    color: var(--ink-faint);
   }
 
   /* Active seller stores, printed like a small classifieds slug. The names

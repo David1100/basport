@@ -20,16 +20,20 @@ interface Props {
   limit: number;
   total: number;
   sellers?: string[];
+  /** The active filter query string (already serialized, without a "?"). */
+  filterParams?: string;
 }
 
-const { q, offset, limit, total, sellers = [] } = Astro.props;
+const { q, offset, limit, total, sellers = [], filterParams = '' } = Astro.props;
 
 const pageCount = Math.max(1, Math.ceil(total / limit));
 const currentPage = Math.min(Math.floor(offset / limit) + 1, pageCount);
 const sellerParam =
   sellers.length > 0 ? `&sellers=${encodeURIComponent(sellers.join(','))}` : '';
+// Every page keeps the active filters, so a drill-down survives the paging.
+const filterParam = filterParams ? `&${filterParams}` : '';
 const hrefFor = (page: number) =>
-  `/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}${sellerParam}`;
+  `/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}${sellerParam}${filterParam}`;
 
 // Compact window: first page, last page, and the neighbours of the current one.
 const numbers = [...new Set(

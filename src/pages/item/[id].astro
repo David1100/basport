@@ -18,7 +18,8 @@ import {
   type ItemDetailView,
 } from '../../lib/ebay';
 import { sizeLabel } from '../../lib/size';
-import { fetchVariations, type VariationSummary } from '../../lib/variations';
+import { fetchVariationGroup, type VariationMatrix } from '../../lib/variations';
+import { buildVariationMatrix } from '../../lib/variations';
 import { buildWhatsAppLink, getWhatsAppNumber } from '../../lib/whatsapp';
 
 const rawId = Astro.params.id ?? '';
@@ -49,15 +50,17 @@ if (!id.trim()) {
   }
 }
 
-// Variation matrix (T10): one extra server-side call for the item's group.
-// ANY failure here degrades silently — the page must still render exactly
-// as the single-item view did before this existed.
-let variations: VariationSummary | null = null;
+// The variation group (T10/T16): ONE extra server-side call for the item's
+// group. ANY failure here degrades silently — the page must still render
+// exactly as the single-item view did before this existed.
+let matrix: VariationMatrix | null = null;
 if (item?.itemGroupId) {
   try {
-    variations = await fetchVariations(item.itemGroupId);
+    const group = await fetchVariationGroup(item.itemGroupId);
+    const built = buildVariationMatrix(group);
+    if (built.combinations.length > 0) matrix = built;
   } catch {
-    variations = null;
+    matrix = null;
   }
 }
 
@@ -72,11 +75,45 @@ const shippingText = !item
       ? 'Envío gratis'
       : (formatPrice(item.shipping) ?? 'No indicado');
 
+/**
+ * The discount eBay reports in `marketingPrice`. Without it the page
+ * renders exactly as before — no invented "was" price, no fake badge.
+ */
+const hasDiscount =
+  typeof item?.discountPercentage === 'number' &&
+  item.discountPercentage > 0 &&
+  item.originalPrice !== undefined;
+const discountPercentage = hasDiscount ? item!.discountPercentage! : null;
+const originalPrice = hasDiscount ? formatPrice(item!.originalPrice) : null;
+
 // The variation the visitor is reading, matched against the group's chips.
 const currentSizeLabel = size ? sizeLabel(size) : undefined;
 const currentColor = item?.aspects.find(
   (aspect) => aspect.name.trim().toLowerCase() === 'color',
 )?.value;
+
+// The current variation inside the matrix: the one whose item id matches
+// the URL (the detail payload's own colour aspect is the fallback).
+const currentCombination = matrix?.combinations.find(
+  (combination) => combination.itemId === item?.id,
+);
+const currentColorway = currentCombination?.colorway ?? currentColor;
+
+// The gallery: the item's own photo first, then its extra photos, then the
+// group's shared photos and the ones of the other variations.
+const galleryImages: string[] = [];
+const pushImage = (url: string | null | undefined): void => {
+  if (url && !galleryImages.includes(url)) galleryImages.push(url);
+};
+pushImage(item?.imageUrl);
+for (const image of item?.additionalImages ?? []) pushImage(image);
+if (matrix) {
+  for (const image of matrix.gallery) pushImage(image);
+}
+for (const combination of matrix?.combinations ?? []) {
+  pushImage(combination.imageUrl);
+  for (const image of combination.additionalImages) pushImage(image);
+}
 
 // WhatsApp order link (wa.me — the store's ONLY authorized external
 // navigation). Hidden entirely while WHATSAPP_NUMBER is unset: the page
@@ -94,11 +131,16 @@ const waLink = item
 
 // Price range across the group's in-stock variations — only when the
 // options actually differ in price.
+const prices = (matrix?.combinations ?? [])
+  .map((combination) => combination.price?.value)
+  .filter((value): value is string => typeof value === 'string')
+  .map((value) => Number(value))
+  .filter((value) => Number.isFinite(value));
+const priceMin = prices.length > 0 ? Math.min(...prices) : null;
+const priceMax = prices.length > 0 ? Math.max(...prices) : null;
 const priceRangeText =
-  variations?.priceMin !== undefined &&
-  variations?.priceMax !== undefined &&
-  variations.priceMin !== variations.priceMax
-    ? `USD ${variations.priceMin} – ${variations.priceMax}`
+  priceMin !== null && priceMax !== null && priceMin !== priceMax
+    ? `USD ${priceMin} – ${priceMax}`
     : null;
 
 // Curated aspect names → es-CO fact labels. Values are seller data and stay
@@ -172,19 +214,27 @@ const facts = item
               <h1 class="item-title">{item.title}</h1>
               <p class="item-price-row">
                 <span class="item-price">{price ?? 'Precio a consultar'}</span>
+                {discountPercentage !== null && (
+                  <span class="item-discount" title={`Oferta del ${discountPercentage}%`}>
+                    -{discountPercentage}%
+                  </span>
+                )}
                 {size && <span class="item-size-chip">Talla {sizeLabel(size)}</span>}
               </p>
-              {
-                variations &&
-                (variations.sizes.length > 0 || variations.colors.length > 0) && (
-                  <VariationOptions
-                    sizes={variations.sizes}
-                    colors={variations.colors}
-                    currentSize={currentSizeLabel}
-                    currentColor={currentColor}
-                  />
-                )
-              }
+              {discountPercentage !== null && originalPrice && (
+                <p class="item-original-price">
+                  <span class="item-original-label">Precio original</span>
+                  <s class="item-original-value">{originalPrice}</s>
+                </p>
+              )}
+              {matrix && (
+                <VariationOptions
+                  matrix={matrix}
+                  currentItemId={item.id}
+                  currentSize={currentSizeLabel}
+                  currentColorway={currentColorway}
+                />
+              )}
               {priceRangeText && (
                 <p class="item-price-range">
                   {priceRangeText} · Precios según talla y color
@@ -206,6 +256,25 @@ const facts = item
               </div>
             </div>
           </div>
+
+          {galleryImages.length > 1 && (
+            <section class="item-gallery" aria-label="Fotos del producto">
+              <h2 class="section-title item-gallery-title">Fotos</h2>
+              <ul class="item-gallery-grid">
+                {galleryImages.slice(0, 12).map((image, index) => (
+                  <li>
+                    <img
+                      src={image}
+                      alt={`${item.title} — foto ${index + 1}`}
+                      width="220"
+                      height="220"
+                      loading="lazy"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {
             item.descriptionText && (
@@ -295,6 +364,43 @@ const facts = item
     color: var(--ink);
   }
 
+  /* The offer badge: an ink square with white text, the same language as
+     the selected chip. It prints the percentage eBay reported. */
+  .item-discount {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.55rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-sm);
+    letter-spacing: 0.02em;
+    color: var(--paper);
+    background: var(--ink);
+    border-radius: var(--radius);
+  }
+
+  /* The pre-discount price: struck through, gray. */
+  .item-original-price {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin: 0.35rem 0 0;
+    font-size: var(--text-sm);
+    color: var(--ink-faint);
+  }
+
+  .item-original-label {
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .item-original-value {
+    font-variant-numeric: tabular-nums;
+    text-decoration-thickness: 1px;
+  }
+
   /* Size chip beside the price: square ink fill with white text. */
   .item-size-chip {
     display: inline-flex;
@@ -359,6 +465,39 @@ const facts = item
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-top: var(--space-4);
+  }
+
+  /* The gallery: a square grid of the group's photos. No carousel, no
+     JavaScript — just the photos on the gray canvas. */
+  .item-gallery {
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+  }
+
+  .item-gallery-title {
+    margin-bottom: var(--space-3);
+  }
+
+  .item-gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item-gallery-grid li {
+    background: var(--wash);
+  }
+
+  .item-gallery-grid img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
   }
 
   .item-description {

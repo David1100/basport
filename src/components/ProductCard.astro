@@ -43,6 +43,17 @@ const specs = [
   .filter((part): part is string => Boolean(part))
   .join(' · ');
 
+/**
+ * The discount. eBay reports it in `marketingPrice`; without it the card
+ * renders exactly as before — no invented "was" price, no fake badge.
+ */
+const hasDiscount =
+  typeof item.discountPercentage === 'number' &&
+  item.discountPercentage > 0 &&
+  item.originalPrice !== undefined;
+const discountPercentage = hasDiscount ? item.discountPercentage! : null;
+const originalPrice = hasDiscount ? formatPrice(item.originalPrice) : null;
+
 // Compact order link: hidden entirely while WHATSAPP_NUMBER is unset —
 // the store never renders a dead wa.me button.
 const waHref = item.title
@@ -78,7 +89,22 @@ const waHref = item.title
     </h3>
     <p class="product-card-specs">{specs}</p>
     <div class="product-card-buy">
-      <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
+      <div class="product-card-price-block">
+        {
+          discountPercentage !== null && (
+            <p class="product-card-original">
+              <span class="product-card-original-label">Precio original</span>
+              <s class="product-card-original-value">{originalPrice}</s>
+            </p>
+          )
+        }
+        <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
+      </div>
+      {discountPercentage !== null && (
+        <span class="product-card-discount" title={`Oferta del ${discountPercentage}%`}>
+          -{discountPercentage}%
+        </span>
+      )}
       {waHref && <WhatsAppButton href={waHref} variant="compact" />}
     </div>
   </div>
@@ -163,15 +189,44 @@ const waHref = item.title
     color: var(--ink-soft);
   }
 
-  /* Price row: price on the left, optional WhatsApp order link on the
-      right — the card stays clean either way. */
+  /* Price row: price on the left, the discount badge and the optional
+      WhatsApp order link on the right — the card stays clean either way. */
   .product-card-buy {
     margin-top: auto;
     padding-top: 0.35rem;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: 0.5rem;
+  }
+
+  .product-card-price-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+
+  /* The pre-discount price: struck through, gray, one step smaller than
+      the selling price. It is the real list price eBay reported. */
+  .product-card-original {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--ink-faint);
+  }
+
+  .product-card-original-label {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 600;
+  }
+
+  .product-card-original-value {
+    font-variant-numeric: tabular-nums;
+    text-decoration-thickness: 1px;
   }
 
   .product-card-price {
@@ -180,6 +235,24 @@ const waHref = item.title
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
     color: var(--ink);
+  }
+
+  /* The offer badge: an ink square with white text — the same language as
+      the selected chip. It never invents a percentage: it prints the one
+      eBay reported. */
+  .product-card-discount {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding: 0.2rem 0.45rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    letter-spacing: 0.02em;
+    color: var(--paper);
+    background: var(--ink);
+    border-radius: var(--radius);
+    white-space: nowrap;
   }
 
   @media (hover: hover) and (pointer: fine) {

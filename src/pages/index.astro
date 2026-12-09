@@ -39,8 +39,10 @@ function readDefaultQuery(): string {
 const defaultQuery = readDefaultQuery();
 
 // Seller scope: EBAY_SELLERS configures the allowlist and the home catalog
-// honours it exactly like /search does. No allowlist configured → the whole
-// marketplace (the canonical values are the only ones ever sent upstream).
+// honours it exactly like /search does. The store is ALWAYS the three
+// official stores — there is no "other stores" entry point that would open
+// the whole marketplace. No allowlist configured → the whole marketplace
+// (exact pre-T8 behavior).
 const sellerAllowlist = allowedSellers();
 const activeSellers = sellerAllowlist.length > 0 ? sellerAllowlist : [];
 
@@ -67,11 +69,6 @@ const sellerStores = sellerAllowlist.map((seller) => ({
   username: seller,
   href: `/search?q=${encodeURIComponent(defaultQuery)}&sellers=${encodeURIComponent(seller)}`,
 }));
-
-// "Otras tiendas" is NOT part of the allowlist: it opens the WHOLE
-// marketplace, so its URL carries NO `sellers` parameter at all. It must
-// never be sent upstream as a seller filter.
-const otherStoresHref = `/search?q=${encodeURIComponent(defaultQuery)}`;
 
 // "Ver todo el catálogo" keeps the seller selection threaded.
 const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
@@ -108,11 +105,6 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
               </a>
             </li>
           ))}
-          <li>
-            <a class="seller-chip seller-chip--other" href={otherStoresHref} title="Todo el marketplace">
-              Otras tiendas
-            </a>
-          </li>
         </ul>
       </section>
     )
@@ -295,15 +287,6 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
     transform: scale(0.98);
   }
 
-  /* "Otras tiendas" is visually distinct: an outlined, white chip against the
-     solid black store chips — it reads as "everything else", not a store. */
-  .seller-chip--other {
-    background: var(--paper);
-    border-color: var(--ink-faint);
-    color: var(--ink-soft);
-    border-style: dashed;
-  }
-
   .catalog-cta {
     margin-top: var(--space-6);
     padding-top: var(--space-4);
@@ -333,12 +316,6 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
     .seller-chip:hover {
       background: var(--ink);
       color: var(--paper);
-    }
-
-    .seller-chip--other:hover {
-      background: var(--paper);
-      color: var(--accent-deep);
-      border-color: var(--accent-deep);
     }
   }
 

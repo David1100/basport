@@ -1,0 +1,493 @@
+---
+/**
+ * The filter panel of /search — server-rendered links and links only, so it
+ * works with ZERO client JavaScript (no hydration, no <select> that needs
+ * script to submit).
+ *
+ * It reads as part of the monochrome sport-retail system: square chips,
+ * uppercase micro-labels, hairline rules, 44px tap targets, and the
+ * selected chip is an ink fill (the same language as the pagination's
+ * current page and the variation matrix's current chip).
+ *
+ * Every value shown here comes from eBay's own refinement distributions for
+ * the CURRENT scope (the brands and the US shoe sizes the scoped catalogue
+ * actually carries), so a chip can never promise something the store does
+ * not have. The values that reach eBay are re-validated server-side against
+ * those same distributions before the request is built.
+ */
+import {
+  buildFilterParams,
+  type FilterSelection,
+  type GenderFilter,
+  type SortOption,
+} from '../lib/filters';
+
+interface Props {
+  /** The current, validated selection. */
+  filters: FilterSelection;
+  /** Base path of the links (the search route). */
+  basePath?: string;
+  /** The query text the search is running on (kept in every link). */
+  q: string;
+  /** Brand values of the scoped result, with their match counts. */
+  brands: Array<{ value: string; count: number }>;
+  /** US shoe sizes of the scoped result, with their match counts. */
+  sizes: Array<{ value: string; count: number }>;
+  /** The seller selection, threaded through every link. */
+  sellers?: string[];
+  /** How many brands the panel shows (the strongest ones). */
+  brandLimit?: number;
+}
+
+const {
+  filters,
+  basePath = '/search',
+  q,
+  brands,
+  sizes,
+  sellers = [],
+  brandLimit = 12,
+} = Astro.props;
+
+const sellerParam =
+  sellers.length > 0 ? `&sellers=${encodeURIComponent(sellers.join(','))}` : '';
+
+/** Build the href of a chip: the base search + the filters it selects. */
+const hrefFor = (selection: FilterSelection): string => {
+  const filterParams = buildFilterParams(selection);
+  const suffix = filterParams ? `&${filterParams}` : '';
+  return `${basePath}?q=${encodeURIComponent(q)}${sellerParam}${suffix}`;
+};
+
+/** The chip that REMOVES a filter: same selection, that one field cleared. */
+const withoutHref = (patch: Partial<FilterSelection>): string =>
+  hrefFor({ ...filters, ...patch });
+
+const GENDERS: Array<{ value: GenderFilter; label: string }> = [
+  { value: 'hombre', label: 'Hombre' },
+  { value: 'mujer', label: 'Mujer' },
+  { value: 'nino', label: 'Niño' },
+  { value: 'nina', label: 'Niña' },
+];
+
+const SORTS: Array<{ value: SortOption; label: string }> = [
+  { value: 'relevancia', label: 'Relevancia' },
+  { value: 'precio_asc', label: 'Precio: menor a mayor' },
+  { value: 'precio_desc', label: 'Precio: mayor a menor' },
+  { value: 'nuevos', label: 'Más recientes' },
+];
+
+/** The visible brands, the strongest ones first. */
+const visibleBrands = brands.slice(0, brandLimit);
+/** How many brands were left out — the panel says so instead of hiding it. */
+const hiddenBrands = Math.max(0, brands.length - visibleBrands.length);
+
+/** The sizes, ordered numerically the way a shopper reads them. */
+const visibleSizes = [...sizes].sort((a, b) => {
+  const left = Number.parseFloat(a.value);
+  const right = Number.parseFloat(b.value);
+  if (Number.isFinite(left) && Number.isFinite(right) && left !== right) return left - right;
+  return a.value.localeCompare(b.value, 'es-CO', { numeric: true });
+});
+
+/** The active filters, as removable chips. */
+const activeChips: Array<{ key: string; label: string; href: string }> = [];
+if (filters.gender !== 'todos') {
+  const gender = GENDERS.find((entry) => entry.value === filters.gender);
+  if (gender) {
+    activeChips.push({
+      key: 'genero',
+      label: `Género: ${gender.label}`,
+      href: withoutHref({ gender: 'todos' }),
+    });
+  }
+}
+if (filters.size) {
+  activeChips.push({
+    key: 'talla',
+    label: `Talla: ${filters.size}`,
+    href: withoutHref({ size: null }),
+  });
+}
+if (filters.brand) {
+  activeChips.push({
+    key: 'marca',
+    label: `Marca: ${filters.brand}`,
+    href: withoutHref({ brand: null }),
+  });
+}
+if (filters.sort !== 'relevancia') {
+  const sort = SORTS.find((entry) => entry.value === filters.sort);
+  if (sort) {
+    activeChips.push({
+      key: 'orden',
+      label: `Orden: ${sort.label}`,
+      href: withoutHref({ sort: 'relevancia' }),
+    });
+  }
+}
+
+/** Clear every filter (back to the plain search). */
+const clearHref = hrefFor({ gender: 'todos', size: null, brand: null, sort: 'relevancia' });
+
+const formatCount = (count: number): string => count.toLocaleString('es-CO');
+---
+
+{
+  activeChips.length > 0 && (
+    <div class="filter-active" aria-label="Filtros activos">
+      <span class="filter-active-label">Filtros activos</span>
+      <ul class="filter-active-list">
+        {activeChips.map((chip) => (
+          <li>
+            <a class="filter-active-chip" href={chip.href} title={`Quitar ${chip.label}`}>
+              <span>{chip.label}</span>
+              <span class="filter-active-x" aria-hidden="true">
+                ×
+              </span>
+              <span class="sr-only">Quitar filtro</span>
+            </a>
+          </li>
+        ))}
+        <li>
+          <a class="filter-clear" href={clearHref}>
+            Limpiar todo
+          </a>
+        </li>
+      </ul>
+    </div>
+  )
+}
+
+<div class="filter-panel">
+  <section class="filter-group" aria-labelledby="filter-marca">
+    <h2 class="filter-group-title" id="filter-marca">
+      Marca
+    </h2>
+    {
+      visibleBrands.length > 0 ? (
+        <ul class="filter-chips">
+          {visibleBrands.map((brand) => {
+            const active = filters.brand === brand.value;
+            return (
+              <li>
+                <a
+                  class:list={['filter-chip', active && 'filter-chip--active']}
+                  href={withoutHref({ brand: active ? null : brand.value })}
+                  aria-current={active ? 'true' : undefined}
+                  title={active ? `Quitar marca ${brand.value}` : `Filtrar por ${brand.value}`}
+                >
+                  <span class="filter-chip-label">{brand.value}</span>
+                  <span class="filter-chip-count">{formatCount(brand.count)}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p class="filter-empty">Sin marcas reportadas para esta búsqueda.</p>
+      )
+    }
+    {
+      hiddenBrands > 0 && (
+        <p class="filter-note">
+          Y {formatCount(hiddenBrands)} marca{hiddenBrands === 1 ? '' : 's'} más con menos
+          resultados.
+        </p>
+      )
+    }
+  </section>
+
+  <section class="filter-group" aria-labelledby="filter-talla">
+    <h2 class="filter-group-title" id="filter-talla">
+      Talla
+    </h2>
+    {
+      visibleSizes.length > 0 ? (
+        <ul class="filter-chips">
+          {visibleSizes.map((size) => {
+            const active = filters.size === size.value;
+            return (
+              <li>
+                <a
+                  class:list={['filter-chip', 'filter-chip--size', active && 'filter-chip--active']}
+                  href={withoutHref({ size: active ? null : size.value })}
+                  aria-current={active ? 'true' : undefined}
+                  title={active ? `Quitar talla ${size.value}` : `Filtrar por talla ${size.value}`}
+                >
+                  <span class="filter-chip-label">{size.value}</span>
+                  <span class="filter-chip-count">{formatCount(size.count)}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p class="filter-empty">Sin tallas reportadas para esta búsqueda.</p>
+      )
+    }
+  </section>
+
+  <section class="filter-group" aria-labelledby="filter-genero">
+    <h2 class="filter-group-title" id="filter-genero">
+      Género
+    </h2>
+    <ul class="filter-chips">
+      {GENDERS.map((gender) => {
+        const active = filters.gender === gender.value;
+        return (
+          <li>
+            <a
+              class:list={['filter-chip', active && 'filter-chip--active']}
+              href={withoutHref({ gender: active ? 'todos' : gender.value })}
+              aria-current={active ? 'true' : undefined}
+              title={active ? 'Quitar el filtro de género' : `Filtrar por ${gender.label}`}
+            >
+              <span class="filter-chip-label">{gender.label}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  </section>
+
+  <section class="filter-group" aria-labelledby="filter-orden">
+    <h2 class="filter-group-title" id="filter-orden">
+      Ordenar
+    </h2>
+    <ul class="filter-chips">
+      {SORTS.map((sort) => {
+        const active = filters.sort === sort.value;
+        return (
+          <li>
+            <a
+              class:list={['filter-chip', active && 'filter-chip--active']}
+              href={withoutHref({ sort: active ? 'relevancia' : sort.value })}
+              aria-current={active ? 'true' : undefined}
+              title={active ? 'Quitar el orden' : `Ordenar por ${sort.label}`}
+            >
+              <span class="filter-chip-label">{sort.label}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  </section>
+</div>
+
+<style>
+  /* ------------------------------------------------------------------------
+     The filter panel.
+     Monochrome sport-retail: square chips (no radius), uppercase micro
+     labels, hairline rules between the groups, tabular numerals on the
+     match counts, and the selected chip is an ink fill — the same language
+     as the pagination's current page.
+     ------------------------------------------------------------------------ */
+
+  .filter-panel {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 0 clamp(1rem, 3vw, 2.5rem);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .filter-group {
+    padding: 0.9rem 0;
+  }
+
+  /* The uppercase micro-label, with the hairline that follows it. */
+  .filter-group-title {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+    margin: 0 0 0.7rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  /* Chips wrap on desktop; on narrow screens the rows scroll sideways
+     instead of pushing the page into a horizontal scroll. */
+  .filter-chips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    padding: 0.35rem 0.75rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    transition:
+      background-color 120ms,
+      border-color 120ms,
+      color 120ms;
+    white-space: nowrap;
+  }
+
+  /* The match count: gray, tabular, smaller than the label. */
+  .filter-chip-count {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--ink-faint);
+  }
+
+  /* Selected: ink fill with white text — the selected state of the whole
+     system (pagination's current page, the variation matrix's chip). */
+  .filter-chip--active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+
+  .filter-chip--active .filter-chip-count {
+    color: var(--wash);
+  }
+
+  .filter-chip:active {
+    background: var(--wash);
+  }
+
+  .filter-chip--active:active {
+    background: #333333;
+  }
+
+  .filter-empty,
+  .filter-note {
+    font-size: var(--text-xs);
+    color: var(--ink-faint);
+    margin-top: 0.5rem;
+  }
+
+  /* Active filters, printed as a row of removable chips. */
+  .filter-active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0.7rem 0;
+  }
+
+  .filter-active-label {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-soft);
+  }
+
+  .filter-active-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .filter-active-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 44px;
+    padding: 0.35rem 0.75rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: var(--paper);
+    background: var(--ink);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+    white-space: nowrap;
+  }
+
+  .filter-active-x {
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .filter-clear {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.35rem 0.5rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-soft);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .filter-chip:hover {
+      border-color: var(--ink);
+      color: var(--accent-deep);
+    }
+
+    .filter-chip--active:hover {
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+
+    .filter-active-chip:hover {
+      background: #333333;
+      border-color: #333333;
+    }
+  }
+
+  /* Narrow phones: each group stacks and its chips scroll sideways, so the
+     panel never creates a horizontal page scroll. */
+  @media (max-width: 640px) {
+    .filter-panel {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+
+    .filter-group + .filter-group {
+      border-top: 1px solid var(--rule);
+    }
+
+    .filter-chips,
+    .filter-active-list {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: thin;
+      -webkit-overflow-scrolling: touch;
+      /* Room for the last chip so it never touches the edge. */
+      padding-bottom: 0.25rem;
+    }
+
+    .filter-chip,
+    .filter-active-chip {
+      flex: 0 0 auto;
+    }
+  }
+</style>
