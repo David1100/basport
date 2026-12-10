@@ -143,6 +143,66 @@ const filterParams = buildFilterParams(filters);
 
 const sellerParam =
   activeSellers.length > 0 ? `&sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
+
+/**
+ * The active filters as removable chips — the row that sits ABOVE the
+ * grid so the shopper never loses track of the selection. The panel
+ * renders the same chips inside itself (the phone disclosure needs them
+ * there), so both lists are built from the same selection.
+ */
+const GENDER_LABELS: Record<string, string> = {
+  hombre: 'Hombre',
+  mujer: 'Mujer',
+  nino: 'Niño',
+  nina: 'Niña',
+};
+
+const SORT_LABELS: Record<string, string> = {
+  relevancia: 'Relevancia',
+  precio_asc: 'Precio: menor a mayor',
+  precio_desc: 'Precio: mayor a menor',
+  nuevos: 'Más recientes',
+};
+
+/** The href that clears one field of the current selection. */
+const hrefWithout = (patch: Record<string, unknown>): string => {
+  const merged = { ...filters, ...patch } as typeof filters;
+  const params = buildFilterParams(merged);
+  return `/search?q=${encodeURIComponent(q)}${sellerParam}${params ? `&${params}` : ''}`;
+};
+
+const activeChips: Array<{ key: string; label: string; href: string }> = [];
+if (filters.gender !== 'todos' && GENDER_LABELS[filters.gender]) {
+  activeChips.push({
+    key: 'genero',
+    label: `Género: ${GENDER_LABELS[filters.gender]}`,
+    href: hrefWithout({ gender: 'todos' }),
+  });
+}
+if (filters.size) {
+  activeChips.push({
+    key: 'talla',
+    label: `Talla: ${filters.size}`,
+    href: hrefWithout({ size: null }),
+  });
+}
+if (filters.brand) {
+  activeChips.push({
+    key: 'marca',
+    label: `Marca: ${filters.brand}`,
+    href: hrefWithout({ brand: null }),
+  });
+}
+if (filters.sort !== 'relevancia' && SORT_LABELS[filters.sort]) {
+  activeChips.push({
+    key: 'orden',
+    label: `Orden: ${SORT_LABELS[filters.sort]}`,
+    href: hrefWithout({ sort: 'relevancia' }),
+  });
+}
+
+/** Clear every filter (back to the plain search). */
+const clearHref = hrefWithout({ gender: 'todos', size: null, brand: null, sort: 'relevancia' });
 const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}${
   filterParams ? `&${filterParams}` : ''
 }`;
@@ -203,62 +263,94 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
 
     {
       q && !failure && (
-        <FilterPanel
-          filters={filters}
-          q={q}
-          brands={brands}
-          sizes={sizes}
-          sellers={activeSellers}
-        />
-      )
-    }
+        <div class="search-layout">
+          <aside class="search-filters" aria-label="Filtros de la búsqueda">
+            <FilterPanel
+              filters={filters}
+              q={q}
+              brands={brands}
+              sizes={sizes}
+              sellers={activeSellers}
+              total={result ? result.total : null}
+              shown={result ? result.items.length : 0}
+              offset={offset}
+            />
+          </aside>
 
-    {
-      result && result.items.length === 0 && result.total === 0 && (
-        <StatusMessage
-          tone="info"
-          title={`No hay resultados para “${q}”.`}
-          detail="Revisa la ortografía o prueba con un término más amplio."
-        />
-      )
-    }
+          <div class="search-results">
+            {
+              activeChips.length > 0 && (
+                <div class="filter-active" aria-label="Filtros activos">
+                  <span class="filter-active-label">Filtros activos</span>
+                  <ul class="filter-active-list">
+                    {activeChips.map((chip) => (
+                      <li>
+                        <a class="filter-active-chip" href={chip.href} title={`Quitar ${chip.label}`}>
+                          <span>{chip.label}</span>
+                          <span class="filter-active-x" aria-hidden="true">
+                            ×
+                          </span>
+                          <span class="sr-only">Quitar filtro</span>
+                        </a>
+                      </li>
+                    ))}
+                    <li>
+                      <a class="filter-clear" href={clearHref}>
+                        Limpiar todo
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+              )
+            }
 
-    {
-      result && result.items.length === 0 && result.total > 0 && (
-        <StatusMessage tone="info" title="Esa página se pasa del final de los resultados.">
-          <a href={firstPageHref}>Volver a la primera página</a>
-        </StatusMessage>
-      )
-    }
+            {
+              result && result.items.length === 0 && result.total === 0 && (
+                <StatusMessage
+                  tone="info"
+                  title={`No hay resultados para “${q}”.`}
+                  detail="Revisa la ortografía, o quita un filtro para ampliar la búsqueda."
+                />
+              )
+            }
 
-    {
-      result && result.items.length > 0 && (
-        <>
-          <p class="results-line">
-            <strong class="results-total">{result.total.toLocaleString('es-CO')}</strong>
-            {result.total === 1 ? ' resultado' : ' resultados'} · mostrando
-            {(offset + 1).toLocaleString('es-CO')}–
-            {Math.min(offset + result.items.length, result.total).toLocaleString('es-CO')}
-          </p>
-          {priceSortActive && sortedWindow !== null && (
-            <p class="sort-note">
-              Orden por precio calculado sobre los primeros {sortedWindow.toLocaleString('es-CO')}{' '}
-              resultados
-              {windowExhausted
-                ? ' — esta página está fuera de ese rango.'
-                : ', no sobre todo el catálogo.'}
-            </p>
-          )}
-          <ProductGrid items={result.items} rate={rate} />
-          <Pagination
-            q={q}
-            offset={offset}
-            limit={limit}
-            total={result.total}
-            sellers={activeSellers}
-            filterParams={filterParams}
-          />
-        </>
+            {
+              result && result.items.length === 0 && result.total > 0 && (
+                <StatusMessage tone="info" title="Esa página se pasa del final de los resultados.">
+                  <a href={firstPageHref}>Volver a la primera página</a>
+                </StatusMessage>
+              )
+            }
+
+            {
+              priceSortActive && sortedWindow !== null && result && result.items.length > 0 && (
+                <p class="sort-note">
+                  Orden por precio calculado sobre los primeros {sortedWindow.toLocaleString('es-CO')}{' '}
+                  resultados
+                  {windowExhausted
+                    ? ' — esta página está fuera de ese rango.'
+                    : ', no sobre todo el catálogo.'}
+                </p>
+              )
+            }
+
+            {
+              result && result.items.length > 0 && (
+                <>
+                  <ProductGrid items={result.items} rate={rate} />
+                  <Pagination
+                    q={q}
+                    offset={offset}
+                    limit={limit}
+                    total={result.total}
+                    sellers={activeSellers}
+                    filterParams={filterParams}
+                  />
+                </>
+              )
+            }
+          </div>
+        </div>
       )
     }
   </section>
@@ -281,23 +373,109 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
     max-width: 34rem;
   }
 
-  .results-line {
+  /* ------------------------------------------------------------------------
+     The two-column results layout: the filter sidebar on the LEFT, the
+     grid on the RIGHT. The sidebar is sticky (the panel owns its own
+     `position: sticky`), so it never pushes the grid down — the grid
+     keeps its full height.
+     ------------------------------------------------------------------------ */
+  .search-layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: clamp(1.5rem, 3vw, 2.75rem);
+    align-items: start;
+  }
+
+  .search-filters {
+    min-width: 0;
+  }
+
+  .search-results {
+    min-width: 0;
+  }
+
+  /* The active filters row, right above the grid: "Marca: adidas ✕ ·
+     Talla: 9.5 ✕". Each chip removes exactly that filter. */
+  .filter-active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0 0 var(--space-3);
     margin-bottom: var(--space-3);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .filter-active-label {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
     color: var(--ink-soft);
   }
 
-  .results-total {
-    color: var(--ink);
-    font-weight: 700;
+  .filter-active-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .filter-active-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 44px;
+    padding: 0.35rem 0.75rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: var(--paper);
+    background: var(--ink);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+    white-space: nowrap;
+  }
+
+  .filter-active-x {
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .filter-clear {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.35rem 0.5rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-soft);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .filter-active-chip:hover {
+      background: #333333;
+      border-color: #333333;
+    }
   }
 
   /* The honest note about the server-side price order: eBay ignores its
      own price sorts when a filter is present, so the order covers a
      window of results, not the whole catalogue. */
   .sort-note {
-    margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+    margin: 0 0 var(--space-3);
     font-size: var(--text-xs);
     letter-spacing: 0.02em;
     color: var(--ink-faint);
@@ -327,5 +505,23 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
     font-size: var(--text-xs);
     letter-spacing: 0.02em;
     color: var(--ink-faint);
+  }
+
+  /* ------------------------------------------------------------------------
+     PHONES: the grid goes FULL WIDTH — the filter column collapses into
+     the disclosure the panel renders (a CSS-only <details>), and nothing
+     forces a horizontal scroll at 360px.
+     ------------------------------------------------------------------------ */
+  @media (max-width: 900px) {
+    .search-layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+
+    .search-filters,
+    .search-results {
+      width: 100%;
+      max-width: 100%;
+    }
   }
 </style>

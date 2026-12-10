@@ -4,10 +4,22 @@
  * works with ZERO client JavaScript (no hydration, no <select> that needs
  * script to submit).
  *
- * It reads as part of the monochrome sport-retail system: square chips,
- * uppercase micro-labels, hairline rules, 44px tap targets, and the
- * selected chip is an ink fill (the same language as the pagination's
- * current page and the variation matrix's current chip).
+ * SHAPE (the adidas.com pattern, adapted): the panel is a real SIDEBAR on
+ * the desktop — a sticky column on the LEFT of the product grid — and a
+ * CSS-only disclosure on the phones.
+ *
+ * The single trick that gives BOTH shapes from ONE copy of the markup is
+ * the <details> element: it is the disclosure mechanism the browser
+ * toggles natively (so no script is involved), and the stylesheet decides
+ * whether it reads as a column (desktop: the <summary> is hidden and the
+ * panel is always open) or as a "FILTRAR" button (phones: the <summary>
+ * becomes the button and the panel collapses).
+ *
+ * Each group (MARCA / TALLA / GÉNERO / ORDENAR) is a titled section: an
+ * uppercase micro-label, a hairline rule under the title, and the options
+ * as a vertical list of square chips with the match count on the right in
+ * faint ink. The selected option is an ink fill — the same language as the
+ * pagination's current page and the variation matrix's current chip.
  *
  * Every value shown here comes from eBay's own refinement distributions for
  * the CURRENT scope (the brands and the US shoe sizes the scoped catalogue
@@ -37,6 +49,16 @@ interface Props {
   sellers?: string[];
   /** How many brands the panel shows (the strongest ones). */
   brandLimit?: number;
+  /**
+   * The result count of the current scope, so the shopper always sees how
+   * many products the selection leaves. `null` → no count is printed (the
+   * results were not fetched, or the fetch failed).
+   */
+  total?: number | null;
+  /** How many of the results are shown on the page. */
+  shown?: number;
+  /** The current offset (the first shown result is `offset + 1`). */
+  offset?: number;
 }
 
 const {
@@ -47,6 +69,9 @@ const {
   sizes,
   sellers = [],
   brandLimit = 12,
+  total = null,
+  shown = 0,
+  offset = 0,
 } = Astro.props;
 
 const sellerParam =
@@ -131,170 +156,287 @@ if (filters.sort !== 'relevancia') {
 const clearHref = hrefFor({ gender: 'todos', size: null, brand: null, sort: 'relevancia' });
 
 const formatCount = (count: number): string => count.toLocaleString('es-CO');
+
+/**
+ * The result count. It lives in the panel header (and in the mobile
+ * disclosure) so the shopper reads "24 de 13.324 productos" next to the
+ * filters — the page itself never repeats it.
+ */
+const totalLabel = total === null ? null : formatCount(total);
+
+/**
+ * The range of results shown on this page ("mostrando 1–24"). It is the
+ * second half of the honest count: the shopper sees both the total of the
+ * current scope AND how much of it this page holds.
+ */
+const rangeLabel =
+  total === null || total === 0 || shown <= 0
+    ? null
+    : `mostrando ${formatCount(offset + 1)}–${formatCount(offset + shown)}`;
+
+/**
+ * The mobile disclosure's "VER RESULTADOS" link: the current URL, so
+ * closing the panel lands on the same selection. It is a plain anchor —
+ * no script, no hydration.
+ */
+const currentHref = hrefFor(filters);
 ---
 
-{
-  activeChips.length > 0 && (
-    <div class="filter-active" aria-label="Filtros activos">
-      <span class="filter-active-label">Filtros activos</span>
-      <ul class="filter-active-list">
-        {activeChips.map((chip) => (
-          <li>
-            <a class="filter-active-chip" href={chip.href} title={`Quitar ${chip.label}`}>
-              <span>{chip.label}</span>
-              <span class="filter-active-x" aria-hidden="true">
-                ×
-              </span>
-              <span class="sr-only">Quitar filtro</span>
-            </a>
-          </li>
-        ))}
-        <li>
-          <a class="filter-clear" href={clearHref}>
-            Limpiar todo
-          </a>
-        </li>
-      </ul>
-    </div>
-  )
-}
-
-<div class="filter-panel">
-  <section class="filter-group" aria-labelledby="filter-marca">
-    <h2 class="filter-group-title" id="filter-marca">
-      Marca
-    </h2>
+<details class="filter-disclosure" id="filtros" open>
+  <summary class="filter-disclosure-summary">
+    <span class="filter-disclosure-label">Filtrar</span>
     {
-      visibleBrands.length > 0 ? (
-        <ul class="filter-chips">
-          {visibleBrands.map((brand) => {
-            const active = filters.brand === brand.value;
-            return (
-              <li>
-                <a
-                  class:list={['filter-chip', active && 'filter-chip--active']}
-                  href={withoutHref({ brand: active ? null : brand.value })}
-                  aria-current={active ? 'true' : undefined}
-                  title={active ? `Quitar marca ${brand.value}` : `Filtrar por ${brand.value}`}
-                >
-                  <span class="filter-chip-label">{brand.value}</span>
-                  <span class="filter-chip-count">{formatCount(brand.count)}</span>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p class="filter-empty">Sin marcas reportadas para esta búsqueda.</p>
+      activeChips.length > 0 && (
+        <span class="filter-disclosure-badge">{activeChips.length}</span>
       )
     }
+    <span class="filter-disclosure-caret" aria-hidden="true" />
+  </summary>
+
+  <div class="filter-panel">
+    <div class="filter-head">
+      {
+        totalLabel && (
+          <p class="filter-count">
+            <strong class="filter-count-total">{totalLabel}</strong>
+            <span class="filter-count-sep">{total === 1 ? 'producto' : 'productos'}</span>
+          </p>
+        )
+      }
+      {
+        rangeLabel && (
+          <p class="filter-range">
+            {rangeLabel}
+          </p>
+        )
+      }
+    </div>
+
+    <section class="filter-group" aria-labelledby="filter-marca">
+      <h2 class="filter-group-title" id="filter-marca">
+        Marca
+      </h2>
+      {
+        visibleBrands.length > 0 ? (
+          <ul class="filter-chips">
+            {visibleBrands.map((brand) => {
+              const active = filters.brand === brand.value;
+              return (
+                <li>
+                  <a
+                    class:list={['filter-chip', active && 'filter-chip--active']}
+                    href={withoutHref({ brand: active ? null : brand.value })}
+                    aria-current={active ? 'true' : undefined}
+                    title={active ? `Quitar marca ${brand.value}` : `Filtrar por ${brand.value}`}
+                  >
+                    <span class="filter-chip-label">{brand.value}</span>
+                    <span class="filter-chip-count">{formatCount(brand.count)}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p class="filter-empty">Sin marcas reportadas para esta búsqueda.</p>
+        )
+      }
+      {
+        hiddenBrands > 0 && (
+          <p class="filter-note">
+            Y {formatCount(hiddenBrands)} marca{hiddenBrands === 1 ? '' : 's'} más con menos
+            resultados.
+          </p>
+        )
+      }
+    </section>
+
+    <section class="filter-group" aria-labelledby="filter-talla">
+      <h2 class="filter-group-title" id="filter-talla">
+        Talla
+      </h2>
+      {
+        visibleSizes.length > 0 ? (
+          <ul class="filter-sizes">
+            {visibleSizes.map((size) => {
+              const active = filters.size === size.value;
+              return (
+                <li>
+                  <a
+                    class:list={['filter-size', active && 'filter-size--active']}
+                    href={withoutHref({ size: active ? null : size.value })}
+                    aria-current={active ? 'true' : undefined}
+                    title={active ? `Quitar talla ${size.value}` : `Filtrar por talla ${size.value}`}
+                  >
+                    <span class="filter-size-value">{size.value}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p class="filter-empty">Sin tallas reportadas para esta búsqueda.</p>
+        )
+      }
+    </section>
+
+    <section class="filter-group" aria-labelledby="filter-genero">
+      <h2 class="filter-group-title" id="filter-genero">
+        Género
+      </h2>
+      <ul class="filter-chips filter-chips--stack">
+        {GENDERS.map((gender) => {
+          const active = filters.gender === gender.value;
+          return (
+            <li>
+              <a
+                class:list={['filter-chip', 'filter-chip--wide', active && 'filter-chip--active']}
+                href={withoutHref({ gender: active ? 'todos' : gender.value })}
+                aria-current={active ? 'true' : undefined}
+                title={active ? 'Quitar el filtro de género' : `Filtrar por ${gender.label}`}
+              >
+                <span class="filter-chip-label">{gender.label}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+
+    <section class="filter-group" aria-labelledby="filter-orden">
+      <h2 class="filter-group-title" id="filter-orden">
+        Ordenar
+      </h2>
+      <ul class="filter-chips filter-chips--stack">
+        {SORTS.map((sort) => {
+          const active = filters.sort === sort.value;
+          return (
+            <li>
+              <a
+                class:list={['filter-chip', 'filter-chip--wide', active && 'filter-chip--active']}
+                href={withoutHref({ sort: active ? 'relevancia' : sort.value })}
+                aria-current={active ? 'true' : undefined}
+                title={active ? 'Quitar el orden' : `Ordenar por ${sort.label}`}
+              >
+                <span class="filter-chip-label">{sort.label}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+
     {
-      hiddenBrands > 0 && (
-        <p class="filter-note">
-          Y {formatCount(hiddenBrands)} marca{hiddenBrands === 1 ? '' : 's'} más con menos
-          resultados.
+      activeChips.length > 0 && (
+        <ul class="filter-active-list">
+          {activeChips.map((chip) => (
+            <li>
+              <a class="filter-active-chip" href={chip.href} title={`Quitar ${chip.label}`}>
+                <span>{chip.label}</span>
+                <span class="filter-active-x" aria-hidden="true">
+                  ×
+                </span>
+                <span class="sr-only">Quitar filtro</span>
+              </a>
+            </li>
+          ))}
+          <li>
+            <a class="filter-clear" href={clearHref}>
+              Limpiar todo
+            </a>
+          </li>
+        </ul>
+      )
+    }
+
+    {
+      totalLabel && (
+        <p class="filter-disclosure-count">
+          <strong>{totalLabel}</strong>
+          {total === 1 ? ' producto' : ' productos'}
         </p>
       )
     }
-  </section>
 
-  <section class="filter-group" aria-labelledby="filter-talla">
-    <h2 class="filter-group-title" id="filter-talla">
-      Talla
-    </h2>
-    {
-      visibleSizes.length > 0 ? (
-        <ul class="filter-chips">
-          {visibleSizes.map((size) => {
-            const active = filters.size === size.value;
-            return (
-              <li>
-                <a
-                  class:list={['filter-chip', 'filter-chip--size', active && 'filter-chip--active']}
-                  href={withoutHref({ size: active ? null : size.value })}
-                  aria-current={active ? 'true' : undefined}
-                  title={active ? `Quitar talla ${size.value}` : `Filtrar por talla ${size.value}`}
-                >
-                  <span class="filter-chip-label">{size.value}</span>
-                  <span class="filter-chip-count">{formatCount(size.count)}</span>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p class="filter-empty">Sin tallas reportadas para esta búsqueda.</p>
-      )
-    }
-  </section>
-
-  <section class="filter-group" aria-labelledby="filter-genero">
-    <h2 class="filter-group-title" id="filter-genero">
-      Género
-    </h2>
-    <ul class="filter-chips">
-      {GENDERS.map((gender) => {
-        const active = filters.gender === gender.value;
-        return (
-          <li>
-            <a
-              class:list={['filter-chip', active && 'filter-chip--active']}
-              href={withoutHref({ gender: active ? 'todos' : gender.value })}
-              aria-current={active ? 'true' : undefined}
-              title={active ? 'Quitar el filtro de género' : `Filtrar por ${gender.label}`}
-            >
-              <span class="filter-chip-label">{gender.label}</span>
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  </section>
-
-  <section class="filter-group" aria-labelledby="filter-orden">
-    <h2 class="filter-group-title" id="filter-orden">
-      Ordenar
-    </h2>
-    <ul class="filter-chips">
-      {SORTS.map((sort) => {
-        const active = filters.sort === sort.value;
-        return (
-          <li>
-            <a
-              class:list={['filter-chip', active && 'filter-chip--active']}
-              href={withoutHref({ sort: active ? 'relevancia' : sort.value })}
-              aria-current={active ? 'true' : undefined}
-              title={active ? 'Quitar el orden' : `Ordenar por ${sort.label}`}
-            >
-              <span class="filter-chip-label">{sort.label}</span>
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  </section>
-</div>
+    <a class="filter-apply btn btn--primary" href={currentHref}>
+      Ver resultados
+    </a>
+  </div>
+</details>
 
 <style>
   /* ------------------------------------------------------------------------
      The filter panel.
+
      Monochrome sport-retail: square chips (no radius), uppercase micro
      labels, hairline rules between the groups, tabular numerals on the
      match counts, and the selected chip is an ink fill — the same language
      as the pagination's current page.
+
+     LAYOUT: the desktop sidebar is a sticky column; the phone rendering is
+     a CSS-only <details> disclosure. Both render the SAME sections, so the
+     values and their counts can never drift apart.
      ------------------------------------------------------------------------ */
 
-  .filter-panel {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-    gap: 0 clamp(1rem, 3vw, 2.5rem);
-    padding: var(--space-4) 0;
+  /* The disclosure element IS the panel container. On the desktop it is a
+     sticky column: the <summary> is hidden, so the panel is always open
+     and the browser's own toggle is never in the way. */
+  .filter-disclosure {
+    position: sticky;
+    top: var(--space-3);
+    align-self: start;
+    max-height: calc(100dvh - var(--space-5));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     border-top: 1px solid var(--ink);
-    border-bottom: 1px solid var(--rule);
+  }
+
+  .filter-panel {
+    display: block;
+    padding-bottom: var(--space-3);
+  }
+
+  /* The head of the panel: the result count lives here, next to the
+     filters, so the shopper never has to hunt for it. */
+  .filter-head {
+    padding: 0.9rem 0 0.2rem;
+  }
+
+  .filter-count {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  .filter-count-total {
+    color: var(--ink);
+    font-weight: 700;
+    font-size: var(--text-sm);
+  }
+
+  .filter-count-sep {
+    color: var(--ink-faint);
+  }
+
+  /* The range of the current page ("mostrando 1–24") — the second half
+     of the honest count. */
+  .filter-range {
+    margin-top: 0.25rem;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
   }
 
   .filter-group {
     padding: 0.9rem 0;
+    border-bottom: 1px solid var(--rule);
   }
 
   /* The uppercase micro-label, with the hairline that follows it. */
@@ -310,23 +452,24 @@ const formatCount = (count: number): string => count.toLocaleString('es-CO');
     border-bottom: 1px solid var(--rule);
   }
 
-  /* Chips wrap on desktop; on narrow screens the rows scroll sideways
-     instead of pushing the page into a horizontal scroll. */
+  /* A vertical list of options: the label on the left, the count on the
+     right in faint ink. */
   .filter-chips {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
+    flex-direction: column;
+    gap: 0.25rem;
   }
 
   .filter-chip {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 0.4rem;
+    justify-content: space-between;
+    gap: 0.75rem;
     min-height: 44px;
-    padding: 0.35rem 0.75rem;
+    padding: 0.4rem 0.7rem;
     font-family: var(--font-body);
     font-weight: 600;
     font-size: var(--text-xs);
@@ -341,11 +484,22 @@ const formatCount = (count: number): string => count.toLocaleString('es-CO');
       background-color 120ms,
       border-color 120ms,
       color 120ms;
+  }
+
+  /* The full-width cells (GÉNERO, ORDENAR). */
+  .filter-chip--wide {
+    width: 100%;
+  }
+
+  .filter-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   /* The match count: gray, tabular, smaller than the label. */
   .filter-chip-count {
+    flex: 0 0 auto;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
@@ -379,24 +533,115 @@ const formatCount = (count: number): string => count.toLocaleString('es-CO');
     margin-top: 0.5rem;
   }
 
-  /* Active filters, printed as a row of removable chips. */
-  .filter-active {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 0.9rem;
-    padding: 0.7rem 0;
+  /* ------------------------------------------------------------------------
+     TALLA — the special case. 27 values in a column is a wall, so they
+     render as a compact grid of square cells (3 per row in the sidebar).
+     The cell shows the size number only: the count is dropped here (it
+     would not fit legibly at this size) and the cells stay tappable.
+     ------------------------------------------------------------------------ */
+  .filter-sizes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
   }
 
-  .filter-active-label {
+  .filter-size {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0.35rem 0.2rem;
     font-family: var(--font-body);
     font-weight: 600;
     font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    transition:
+      background-color 120ms,
+      border-color 120ms,
+      color 120ms;
   }
 
+  .filter-size--active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+
+  .filter-size:active {
+    background: var(--wash);
+  }
+
+  .filter-size--active:active {
+    background: #333333;
+  }
+
+  .filter-size-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ------------------------------------------------------------------------
+     The mobile disclosure. <details> is the disclosure mechanism — the
+     browser toggles it, so there is NO client JavaScript in this
+     component. On the desktop the <summary> is hidden and the panel is
+     always open.
+     ------------------------------------------------------------------------ */
+  .filter-disclosure-summary {
+    display: none;
+  }
+
+  .filter-disclosure-label {
+    text-transform: uppercase;
+  }
+
+  .filter-disclosure-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.35rem;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--paper);
+    background: var(--ink);
+    border-radius: var(--radius);
+  }
+
+  .filter-disclosure-caret {
+    margin-left: auto;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-right: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+    transform: rotate(45deg) translate(-0.1rem, -0.1rem);
+    transition: transform 160ms var(--ease-out);
+  }
+
+  .filter-disclosure[open] .filter-disclosure-caret {
+    transform: rotate(225deg) translate(-0.15rem, -0.15rem);
+  }
+
+  /* The count and the "VER RESULTADOS" button belong to the phone
+     rendering (the desktop shows the count in the panel head). */
+  .filter-disclosure-count,
+  .filter-apply {
+    display: none;
+  }
+
+  /* ------------------------------------------------------------------------
+     The active filters, printed as a row of removable chips.
+     ------------------------------------------------------------------------ */
   .filter-active-list {
     list-style: none;
     margin: 0;
@@ -457,37 +702,96 @@ const formatCount = (count: number): string => count.toLocaleString('es-CO');
       border-color: var(--ink);
     }
 
+    .filter-size:hover {
+      border-color: var(--ink);
+      color: var(--accent-deep);
+    }
+
+    .filter-size--active:hover {
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+
     .filter-active-chip:hover {
       background: #333333;
       border-color: #333333;
     }
   }
 
-  /* Narrow phones: each group stacks and its chips scroll sideways, so the
-     panel never creates a horizontal page scroll. */
-  @media (max-width: 640px) {
-    .filter-panel {
-      grid-template-columns: 1fr;
-      gap: 0;
+  /* ------------------------------------------------------------------------
+     PHONES: the panel becomes a disclosure behind a "FILTRAR" button and
+     the grid goes full width. The open panel is a sheet of the viewport,
+     so the shopper can scroll the filters without leaving the results.
+     ------------------------------------------------------------------------ */
+  @media (max-width: 900px) {
+    .filter-disclosure {
+      position: static;
+      max-height: none;
+      overflow: visible;
+      margin-bottom: var(--space-3);
+      border: 1px solid var(--ink);
     }
 
-    .filter-group + .filter-group {
+    /* The summary becomes the "FILTRAR" button. The default disclosure
+       triangle is removed — the caret below is the marker. */
+    .filter-disclosure-summary {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-height: 44px;
+      padding: 0.55rem 0.9rem;
+      list-style: none;
+      cursor: pointer;
+      font-family: var(--font-body);
+      font-weight: 600;
+      font-size: var(--text-sm);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink);
+    }
+
+    .filter-disclosure-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .filter-disclosure-summary::marker {
+      content: '';
+    }
+
+    .filter-disclosure[open] .filter-disclosure-panel,
+    .filter-disclosure[open] > .filter-panel {
+      max-height: calc(100dvh - 8rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       border-top: 1px solid var(--rule);
     }
 
-    .filter-chips,
-    .filter-active-list {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: thin;
-      -webkit-overflow-scrolling: touch;
-      /* Room for the last chip so it never touches the edge. */
-      padding-bottom: 0.25rem;
+    .filter-head {
+      display: none;
     }
 
-    .filter-chip,
-    .filter-active-chip {
-      flex: 0 0 auto;
+    .filter-disclosure-count {
+      display: block;
+      padding: var(--space-3) 0 0;
+      font-size: var(--text-sm);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-soft);
+    }
+
+    .filter-disclosure-count strong {
+      color: var(--ink);
+    }
+
+    .filter-apply {
+      display: inline-flex;
+      width: 100%;
+      margin-top: var(--space-3);
+    }
+
+    /* The sizes get a wider grid (4 per row) because the panel is full
+       width on the phone. */
+    .filter-sizes {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 </style>

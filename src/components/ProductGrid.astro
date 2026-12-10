@@ -35,9 +35,16 @@ const { items, rate = 0 } = Astro.props;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
     gap: clamp(1rem, 0.5rem + 1.6vw, 1.6rem);
+    /* The grid never overflows its column: the `minmax(min(100%, …))` above
+       already collapses the tracks, and this keeps the whole list fluid
+       inside the results column (and full width on the phone). */
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .product-grid-cell {
     display: flex;
+    min-width: 0;
   }
 </style>
