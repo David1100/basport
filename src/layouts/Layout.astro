@@ -7,12 +7,21 @@ import Footer from '../components/Footer.astro';
 interface Props {
   title: string;
   description?: string;
+  /** Absolute or relative share image (defaults to the Basport logo). */
+  image?: string;
 }
 
 const {
   title,
-  description = 'Tienda deportiva Basport: zapatillas y artículos publicados en vivo del marketplace de eBay, con precios, tallas, colores y fichas al detalle.',
+  description = 'Tienda deportiva Basport: zapatillas originales de adidas, Reebok y Shoebacca, con precios en pesos colombianos, tallas y colores por producto.',
+  image = '/logo_principal.webp',
 } = Astro.props;
+
+/** Share cards need an absolute URL; the site may run on any host. */
+const siteOrigin = Astro.site?.origin ?? Astro.url.origin;
+const absoluteImage = image.startsWith('http') ? image : new URL(image, siteOrigin).href;
+// Pages already suffix the brand ("Catálogo · Basport") — do not repeat it.
+const shareTitle = /·\s*Basport\s*$/i.test(title) ? title : `${title} · Basport`;
 ---
 
 <!doctype html>
@@ -23,8 +32,22 @@ const {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/logo_principal.webp" />
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#0a0a0a" />
+
+    <!-- Share cards: what a customer sees when the link is posted on WhatsApp. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Basport" />
+    <meta property="og:locale" content="es_CO" />
+    <meta property="og:title" content={shareTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={absoluteImage} />
+    <meta property="og:url" content={Astro.url.href} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={shareTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={absoluteImage} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
