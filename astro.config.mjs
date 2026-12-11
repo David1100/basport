@@ -1,14 +1,16 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
-import node from '@astrojs/node';
+import vercel from '@astrojs/vercel';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 
-// Static output + the Node adapter: pages marked with `export const prerender =
-// false` render on demand on the server; every other page is prerendered.
+// Vercel adapter (deployed with `vercel --prod`): pages marked with
+// `export const prerender = false` render on demand as serverless
+// functions; every other page is prerendered. Version pinned to the 9.x
+// line — the last major that peer-depends on astro ^5 (10+ needs astro 6/7).
 export default defineConfig({
   output: 'static',
-  adapter: node({ mode: 'standalone' }),
+  adapter: vercel(),
   integrations: [
     react(),
     // Basport ships ZERO client-side React: shadcn/ui primitives render

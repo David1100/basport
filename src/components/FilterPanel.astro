@@ -15,7 +15,7 @@
  * panel is always open) or as a "FILTRAR" button (phones: the <summary>
  * becomes the button and the panel collapses).
  *
- * Each group (MARCA / TALLA / GÉNERO / ORDENAR) is a titled section: an
+ * Each group (TIPO / MARCA / TALLA / GÉNERO / ORDENAR) is a titled section: an
  * uppercase micro-label, a hairline rule under the title, and the options
  * as a vertical list of square chips with the match count on the right in
  * faint ink. The selected option is an ink fill — the same language as the
@@ -32,6 +32,7 @@ import {
   type FilterSelection,
   type GenderFilter,
   type SortOption,
+  type TypeFilter,
 } from '../lib/filters';
 
 interface Props {
@@ -88,6 +89,13 @@ const hrefFor = (selection: FilterSelection): string => {
 const withoutHref = (patch: Partial<FilterSelection>): string =>
   hrefFor({ ...filters, ...patch });
 
+const TYPES: Array<{ value: TypeFilter; label: string }> = [
+  { value: 'todos', label: 'Todos' },
+  { value: 'calzado', label: 'Calzado' },
+  { value: 'ropa', label: 'Ropa' },
+  { value: 'accesorios', label: 'Accesorios' },
+];
+
 const GENDERS: Array<{ value: GenderFilter; label: string }> = [
   { value: 'hombre', label: 'Hombre' },
   { value: 'mujer', label: 'Mujer' },
@@ -117,6 +125,16 @@ const visibleSizes = [...sizes].sort((a, b) => {
 
 /** The active filters, as removable chips. */
 const activeChips: Array<{ key: string; label: string; href: string }> = [];
+if (filters.type && filters.type !== 'todos') {
+  const type = TYPES.find((entry) => entry.value === filters.type);
+  if (type) {
+    activeChips.push({
+      key: 'tipo',
+      label: `Tipo: ${type.label}`,
+      href: withoutHref({ type: 'todos' }),
+    });
+  }
+}
 if (filters.gender !== 'todos') {
   const gender = GENDERS.find((entry) => entry.value === filters.gender);
   if (gender) {
@@ -141,19 +159,25 @@ if (filters.brand) {
     href: withoutHref({ brand: null }),
   });
 }
-if (filters.sort !== 'relevancia') {
+if (filters.sort !== 'precio_asc') {
   const sort = SORTS.find((entry) => entry.value === filters.sort);
   if (sort) {
     activeChips.push({
       key: 'orden',
       label: `Orden: ${sort.label}`,
-      href: withoutHref({ sort: 'relevancia' }),
+      href: withoutHref({ sort: 'precio_asc' }),
     });
   }
 }
 
-/** Clear every filter (back to the plain search). */
-const clearHref = hrefFor({ gender: 'todos', size: null, brand: null, sort: 'relevancia' });
+/** Clear every filter (back to the plain search, still cheapest-first). */
+const clearHref = hrefFor({
+  gender: 'todos',
+  size: null,
+  brand: null,
+  sort: 'precio_asc',
+  type: 'todos',
+});
 
 const formatCount = (count: number): string => count.toLocaleString('es-CO');
 
@@ -211,6 +235,29 @@ const currentHref = hrefFor(filters);
         )
       }
     </div>
+
+    <section class="filter-group" aria-labelledby="filter-tipo">
+      <h2 class="filter-group-title" id="filter-tipo">
+        Tipo
+      </h2>
+      <ul class="filter-chips filter-chips--stack">
+        {TYPES.map((type) => {
+          const active = (filters.type ?? 'todos') === type.value;
+          return (
+            <li>
+              <a
+                class:list={['filter-chip', 'filter-chip--wide', active && 'filter-chip--active']}
+                href={withoutHref({ type: active && type.value !== 'todos' ? 'todos' : type.value })}
+                aria-current={active ? 'true' : undefined}
+                title={active ? 'Tipo actual' : `Filtrar por ${type.label}`}
+              >
+                <span class="filter-chip-label">{type.label}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
 
     <section class="filter-group" aria-labelledby="filter-marca">
       <h2 class="filter-group-title" id="filter-marca">
@@ -313,9 +360,9 @@ const currentHref = hrefFor(filters);
             <li>
               <a
                 class:list={['filter-chip', 'filter-chip--wide', active && 'filter-chip--active']}
-                href={withoutHref({ sort: active ? 'relevancia' : sort.value })}
+                href={withoutHref({ sort: sort.value })}
                 aria-current={active ? 'true' : undefined}
-                title={active ? 'Quitar el orden' : `Ordenar por ${sort.label}`}
+                title={active ? 'Orden actual' : `Ordenar por ${sort.label}`}
               >
                 <span class="filter-chip-label">{sort.label}</span>
               </a>
@@ -486,7 +533,7 @@ const currentHref = hrefFor(filters);
       color 120ms;
   }
 
-  /* The full-width cells (GÉNERO, ORDENAR). */
+  /* The full-width cells (TIPO, GÉNERO, ORDENAR). */
   .filter-chip--wide {
     width: 100%;
   }

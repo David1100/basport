@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { storeDisplayName, storeDisplayNames } from '../src/lib/stores';
+import { brandFromTitle, storeDisplayName, storeDisplayNames } from '../src/lib/stores';
+
+describe('brandFromTitle', () => {
+  it('reads the brand the sellers lead the title with', () => {
+    expect(brandFromTitle('adidas men ADIZERO EVO SL EXO Shoes')).toBe('adidas');
+    expect(brandFromTitle('adidas men Purechill')).toBe('adidas');
+    expect(brandFromTitle('PUMA Suede Classic XL')).toBe('puma');
+    expect(brandFromTitle('Reebok Club C 85')).toBe('reebok');
+  });
+
+  it('ignores a brand that only appears mid-title', () => {
+    expect(brandFromTitle('Zapatillas复古 adidas usado')).toBe('');
+  });
+
+  it('returns an empty string when there is no brand', () => {
+    expect(brandFromTitle('Sneakers usados talla 42')).toBe('');
+    expect(brandFromTitle('')).toBe('');
+    expect(brandFromTitle(null)).toBe('');
+    expect(brandFromTitle(undefined)).toBe('');
+  });
+});
 
 describe('storeDisplayName', () => {
   it('maps the known official storefronts to their brand names', () => {

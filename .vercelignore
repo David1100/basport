@@ -1,0 +1,15 @@
+# Secrets and local state — never uploaded to Vercel as files.
+# Real values live in the Vercel project's environment variables.
+.env
+.env.*
+!.env.example
+.engram
+.vercel
+
+# Build/deps output (Vercel installs and builds itself)
+node_modules
+dist
+
+# Logs and scratch files from local verification runs
+*.log
+tmp-*.ps1

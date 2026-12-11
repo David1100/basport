@@ -18,12 +18,15 @@ import {
 } from '../../lib/ebay';
 import {
   envCopEnabled,
+  envMarkup,
+  envPricing,
   formatCopRange,
   formatPriceForDisplay,
   getRate,
   rateNote,
 } from '../../lib/currency';
 import { sizeLabel } from '../../lib/size';
+import { sellingPrice } from '../../lib/markup';
 import { fetchVariationGroup, type VariationMatrix } from '../../lib/variations';
 import { buildVariationMatrix } from '../../lib/variations';
 import { buildWhatsAppLink, getWhatsAppNumber } from '../../lib/whatsapp';
@@ -76,12 +79,24 @@ if (item?.itemGroupId) {
 // prices and the footer note says so.
 const rateInfo = await getRate();
 const rate = envCopEnabled() ? rateInfo.rate : 0;
+// The operator's profit markup (env PROFIT_MARKUP, default 35%): the price
+// the customer pays includes the margin that covers the international
+// shipping to Colombia.
+const markup = envMarkup();
+// The pricing configuration (fixed gain per order by default).
+const pricing = envPricing();
 // The rate note printed right under the price: "Tasa del día: 1 USD =
 // 3.509 COP · actualizada el 9 de diciembre de 2026" — or, with no rate,
 // "Precios en USD — tasa no disponible". Plain text, never a link.
 const rateNoteText = rateNote(rateInfo, rate);
 
-const price = item ? formatPriceForDisplay(item.price, rate) : null;
+const price = item ? formatPriceForDisplay(item.price, rate, markup, pricing) : null;
+// Numeric COP unit price for the cart subtotal (the label alone is ambiguous).
+const itemCostUsd = item?.price ? Number(item.price.value) : NaN;
+const cartUnitPriceCop =
+  item && rate > 0 && Number.isFinite(itemCostUsd)
+    ? Math.round(sellingPrice(itemCostUsd * rate, pricing, markup))
+    : undefined;
 const size = item?.size ?? null;
 const shippingCost = item?.shipping ? Number.parseFloat(item.shipping.value) : NaN;
 const shippingText = !item
@@ -90,7 +105,7 @@ const shippingText = !item
     ? 'No indicado'
     : Number.isFinite(shippingCost) && shippingCost === 0
       ? 'Envío gratis'
-      : formatPriceForDisplay(item.shipping, rate);
+      : formatPriceForDisplay(item.shipping, rate, markup, pricing);
 
 /**
  * The discount eBay reports in `marketingPrice`. Without it the page
@@ -102,7 +117,9 @@ const hasDiscount =
   item.originalPrice !== undefined;
 const discountPercentage = hasDiscount ? item!.discountPercentage! : null;
 // The pre-discount price in the SAME currency as the selling price.
-const originalPrice = hasDiscount ? formatPriceForDisplay(item!.originalPrice, rate) : null;
+const originalPrice = hasDiscount
+  ? formatPriceForDisplay(item!.originalPrice, rate, markup, pricing)
+  : null;
 
 // The variation the visitor is reading, matched against the group's chips.
 const currentSizeLabel = size ? sizeLabel(size) : undefined;
@@ -161,7 +178,7 @@ const priceMin = prices.length > 0 ? Math.min(...prices) : null;
 const priceMax = prices.length > 0 ? Math.max(...prices) : null;
 const priceRangeText =
   priceMin !== null && priceMax !== null && priceMin !== priceMax
-    ? (formatCopRange(priceMin, priceMax, rate) ??
+    ? (formatCopRange(priceMin, priceMax, rate, markup, pricing) ??
       `USD ${priceMin} – ${priceMax}`)
     : null;
 
@@ -182,7 +199,6 @@ const facts = item
   ? [
       { term: 'Talla', entry: size ? sizeLabel(size) : 'No indicada' },
       { term: 'Condición', entry: mapCondition(item.condition) ?? 'No indicada' },
-      { term: 'Vendedor', entry: item.sellerName ?? 'Desconocido' },
       { term: 'Ubicación', entry: item.itemLocation ?? 'Envío internacional desde EE.UU.' },
       { term: 'Envío', entry: shippingText ?? 'No indicado' },
       {
@@ -198,7 +214,7 @@ const facts = item
 ---
 
 <Layout title={item ? `${item.title} · Basport` : 'Aviso · Basport'}>
-  <section class="container">
+  <section class="container item-page">
     {
       failure && (
         <div class="item-missing rise" style="--i:0">
@@ -222,15 +238,37 @@ const facts = item
         <article class="item rise" style="--i:0">
           <p class="kicker">Catálogo / Producto</p>
           <div class="item-layout">
-            <figure class="item-photo">
+            <div class="item-photos">
               {
-                item.imageUrl ? (
-                  <img src={item.imageUrl} alt={item.title} width="800" height="800" />
+                galleryImages.length > 0 ? (
+                  galleryImages.slice(0, 12).map((image, index) => (
+                    <figure class="item-photo">
+                      <img
+                        src={image}
+                        alt={index === 0 ? item.title : `${item.title} — foto ${index + 1}`}
+                        width="900"
+                        height="900"
+                        loading={index === 0 ? 'eager' : 'lazy'}
+                        decoding="async"
+                      />
+                    </figure>
+                  ))
                 ) : (
-                  <div class="item-photo-fallback">Sin foto</div>
+                  <figure class="item-photo">
+                    <div class="item-photo-fallback">Sin foto</div>
+                  </figure>
                 )
               }
-            </figure>
+
+            {
+              item.descriptionText && (
+                <section class="item-description" aria-label="Descripción del vendedor">
+                  <h2 class="section-title item-description-title">Descripción</h2>
+                  <p class="item-description-text">{item.descriptionText}</p>
+                </section>
+              )
+            }
+            </div>
 
             <div class="item-info">
               <h1 class="item-title">{item.title}</h1>
@@ -276,46 +314,37 @@ const facts = item
                 }
               </dl>
               <div class="item-actions">
+                <button
+                  type="button"
+                  class="item-add-cart"
+                  data-add-to-cart
+                  data-item-id={item.id}
+                  data-item-title={item.title}
+                  data-item-price={price ?? ''}
+                  data-item-price-cop={cartUnitPriceCop}
+                  data-item-size={currentSizeLabel}
+                  data-item-colorway={currentColorway}
+                  data-item-image={item.imageUrl ?? ''}
+                >
+                  Añadir al carrito
+                </button>
                 {waLink && <WhatsAppButton href={waLink} variant="primary" />}
                 <a class="btn btn--ghost" href="/search">← Volver a la búsqueda</a>
               </div>
             </div>
           </div>
-
-          {galleryImages.length > 1 && (
-            <section class="item-gallery" aria-label="Fotos del producto">
-              <h2 class="section-title item-gallery-title">Fotos</h2>
-              <ul class="item-gallery-grid">
-                {galleryImages.slice(0, 12).map((image, index) => (
-                  <li>
-                    <img
-                      src={image}
-                      alt={`${item.title} — foto ${index + 1}`}
-                      width="220"
-                      height="220"
-                      loading="lazy"
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {
-            item.descriptionText && (
-              <section class="item-description" aria-label="Descripción del vendedor">
-                <h2 class="section-title item-description-title">Descripción</h2>
-                <p class="item-description-text">{item.descriptionText}</p>
-              </section>
-            )
-          }
         </article>
       )
     }
   </section>
+
 </Layout>
 
 <style>
+  .item-page {
+    padding-top: 20px;
+  }
+
   .item-back {
     margin-top: var(--space-3);
     font-weight: 600;
@@ -331,8 +360,28 @@ const facts = item
   .item-layout {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
     gap: var(--space-5);
     margin-top: var(--space-3);
+  }
+
+  /* Photos stack vertically on the left; the details stay put on the right
+     while the shopper scrolls through them. */
+  .item-photos {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .item-info {
+    position: sticky;
+    top: 8.5rem;
+    min-width: 0;
+    max-height: calc(100vh - 10rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 0.25rem;
   }
 
   @media (max-width: 760px) {
@@ -340,11 +389,20 @@ const facts = item
       grid-template-columns: 1fr;
       gap: var(--space-4);
     }
+
+    .item-info {
+      position: static;
+      max-height: none;
+      overflow: visible;
+      padding-right: 0;
+    }
   }
 
   .item-photo {
     margin: 0;
     background: var(--wash);
+    border-radius: 1rem;
+    overflow: hidden;
   }
 
   .item-photo img {
@@ -370,7 +428,9 @@ const facts = item
   }
 
   .item-title {
-    font-size: var(--text-2xl);
+    font-size: var(--text-xl);
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
   }
 
   .item-price-row {
@@ -504,41 +564,37 @@ const facts = item
     margin-top: var(--space-4);
   }
 
-  /* The gallery: a square grid of the group's photos. No carousel, no
-     JavaScript — just the photos on the gray canvas. */
-  .item-gallery {
-    margin-top: var(--space-5);
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--rule);
+  .item-add-cart {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0.75rem 1.35rem;
+    border: 1px solid var(--ink);
+    border-radius: 0.65rem;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition:
+      background-color 120ms,
+      transform 120ms var(--ease-out);
   }
 
-  .item-gallery-title {
-    margin-bottom: var(--space-3);
+  .item-add-cart:active {
+    transform: scale(0.98);
   }
 
-  .item-gallery-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 0.6rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .item-gallery-grid li {
-    background: var(--wash);
-  }
-
-  .item-gallery-grid img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 1 / 1;
-    object-fit: cover;
+  .item-add-cart:disabled {
+    cursor: default;
+    opacity: 0.75;
   }
 
   .item-description {
-    max-width: 46rem;
     margin-top: var(--space-5);
     padding-top: var(--space-4);
     border-top: 1px solid var(--rule);
@@ -556,6 +612,11 @@ const facts = item
   @media (hover: hover) and (pointer: fine) {
     .item-back a:hover {
       color: var(--accent-deep);
+    }
+
+    .item-add-cart:hover:not(:disabled) {
+      background: var(--accent-deep);
+      border-color: var(--accent-deep);
     }
   }
 </style>

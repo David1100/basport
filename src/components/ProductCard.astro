@@ -1,7 +1,7 @@
 ---
-// One listing as a clean product card, sport-retail genre: borderless,
-// shadowless, a large photo on the light-gray canvas and a left-aligned
-// type stack below it — seller line, title, condition/talla line, price.
+// One listing as a padded card with rounded corners and a soft shadow:
+// title first, the brand tight underneath it, then the photo, and finally
+// the price with the buy button on its right.
 // The card links go to the LOCAL detail page — the only off-site element
 // is the optional WhatsApp order link (wa.me, the user-requested order
 // channel). Links are never nested: photo and title are separate <a>s.
@@ -12,44 +12,45 @@
 // the card falls back to the real USD price. The conversion always runs on
 // the numeric USD value — never on a rounded string — and the ORDERING is
 // decided upstream on that same numeric USD value.
-import { mapCondition, type SearchItemView } from '../lib/ebay';
+import { type SearchItemView } from '../lib/ebay';
 import { formatPriceForDisplay } from '../lib/currency';
+import { sellingPrice, type PricingOptions } from '../lib/markup';
 import { sizeLabel } from '../lib/size';
-import { buildWhatsAppLink, getWhatsAppNumber } from '../lib/whatsapp';
-import WhatsAppButton from './WhatsAppButton.astro';
 
 interface Props {
   item: SearchItemView;
   index?: number;
   /** Colombian pesos per 1 USD. 0 → the card shows the USD price. */
   rate?: number;
+  /** The profit markup (0.35 = 35% over the cost). */
+  markup?: number;
+  /** The pricing configuration (fixed gain per order by default). */
+  pricing?: PricingOptions;
 }
 
-const { item, index = 0, rate = 0 } = Astro.props;
+const { item, index = 0, rate = 0, markup = 0, pricing } = Astro.props;
 
 const detailHref = item.id ? `/item/${encodeURIComponent(item.id)}` : null;
-const price = formatPriceForDisplay(item.price, rate);
-const condition = mapCondition(item.condition) ?? 'Condición no indicada';
-const shippingCost = item.shipping ? Number.parseFloat(item.shipping.value) : NaN;
-const shippingText =
-  item.shipping === null
-    ? null
-    : Number.isFinite(shippingCost) && shippingCost === 0
-      ? 'Envío gratis'
-      : `Envío ${formatPriceForDisplay(item.shipping, rate)}`;
-const meta = [
-  item.sellerName ? `por ${item.sellerName}` : 'por vendedor desconocido',
-  item.itemLocation,
-]
-  .filter((part): part is string => Boolean(part))
-  .join(' · ');
+const price = formatPriceForDisplay(item.price, rate, markup, pricing);
+// Numeric COP unit price for the cart subtotal (the label alone is ambiguous).
+const costUsd = item.price ? Number(item.price.value) : NaN;
+const cartUnitPriceCop =
+  rate > 0 && Number.isFinite(costUsd)
+    ? Math.round(
+        pricing
+          ? sellingPrice(costUsd * rate, pricing, markup)
+          : costUsd * rate * (1 + markup),
+      )
+    : undefined;
+// The product brand (adidas, PUMA, Reebok…) derived from the title. The
+// eBay seller username and the seller location stay out of the card.
+const brand = item.brand?.trim() ? item.brand.trim() : null;
 
 // Condition / talla / shipping print as one small gray spec line.
-const specs = [
-  condition,
-  item.size ? `Talla ${sizeLabel(item.size)}` : null,
-  shippingText,
-]
+// The condition and the shipping line are intentionally NOT printed on the
+// card: they come from the seller (often in English) and the card stays
+// clean — the detail page carries them.
+const specs = [item.size ? `Talla ${sizeLabel(item.size)}` : null]
   .filter((part): part is string => Boolean(part))
   .join(' · ');
 
@@ -63,23 +64,22 @@ const hasDiscount =
   item.originalPrice !== undefined;
 const discountPercentage = hasDiscount ? item.discountPercentage! : null;
 // The pre-discount price is shown in the SAME currency as the selling
-// price — the struck figure is converted with the same rate.
-const originalPrice = hasDiscount ? formatPriceForDisplay(item.originalPrice, rate) : null;
-
-// Compact order link: hidden entirely while WHATSAPP_NUMBER is unset —
-// the store never renders a dead wa.me button. The message carries the
-// price AS DISPLAYED (pesos when the rate is available), so the customer
-// quotes the figure they just read on the card.
-const waHref = item.title
-  ? buildWhatsAppLink(getWhatsAppNumber(), {
-      title: item.title,
-      size: item.size ? sizeLabel(item.size) : undefined,
-      price: item.price ? price : undefined,
-    })
+// price — the struck figure is converted with the same rate AND the same
+// pricing, so the customer compares two selling prices, never our cost.
+const originalPrice = hasDiscount
+  ? formatPriceForDisplay(item.originalPrice, rate, markup, pricing)
   : null;
+
 ---
 
 <article class="product-card" style={`--i:${Math.min(index, 11)}`}>
+  <div class="product-card-head">
+    <h3 class="product-card-title">
+      {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
+    </h3>
+    {brand && <p class="product-card-brand">{brand}</p>}
+  </div>
+
   {detailHref && (
     <a
       class="product-card-photo"
@@ -94,32 +94,44 @@ const waHref = item.title
           <span class="product-card-photo-fallback">Sin foto</span>
         )
       }
-    </a>
-  )}
-  <div class="product-card-body">
-    <p class="product-card-seller">{meta}</p>
-    <h3 class="product-card-title">
-      {detailHref ? <a href={detailHref}>{item.title}</a> : item.title}
-    </h3>
-    <p class="product-card-specs">{specs}</p>
-    <div class="product-card-buy">
-      <div class="product-card-price-block">
-        {
-          discountPercentage !== null && (
-            <p class="product-card-original">
-              <span class="product-card-original-label">Precio original</span>
-              <s class="product-card-original-value">{originalPrice}</s>
-            </p>
-          )
-        }
-        <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
-      </div>
       {discountPercentage !== null && (
         <span class="product-card-discount" title={`Oferta del ${discountPercentage}%`}>
           -{discountPercentage}%
         </span>
       )}
-      {waHref && <WhatsAppButton href={waHref} variant="compact" />}
+    </a>
+  )}
+
+  <div class="product-card-body">
+    {
+      discountPercentage !== null && (
+        <p class="product-card-original">
+          <span class="product-card-original-label">Precio original</span>
+          <s class="product-card-original-value">{originalPrice}</s>
+        </p>
+      )
+    }
+    {specs && <p class="product-card-specs">{specs}</p>}
+    <div class="product-card-buy">
+      <p class="product-card-price">{price ?? 'Precio a consultar'}</p>
+      {
+        item.id && (
+          <button
+            type="button"
+            class="product-card-buy-button"
+            data-add-to-cart
+            data-item-id={item.id}
+            data-item-title={item.title}
+            data-item-price={price ?? ''}
+            data-item-price-cop={cartUnitPriceCop}
+            data-item-size={item.size ? sizeLabel(item.size) : undefined}
+            data-item-image={item.imageUrl ?? ''}
+            aria-label={`Añadir ${item.title} al carrito`}
+          >
+            Añadir
+          </button>
+        )
+      }
     </div>
   </div>
 </article>
@@ -128,17 +140,22 @@ const waHref = item.title
   .product-card {
     display: flex;
     flex-direction: column;
+    gap: 0.8rem;
     width: 100%;
     height: 100%;
-    /* Borderless, shadowless: the photo on its gray canvas is the card. */
-    border: 0;
-    background: transparent;
+    padding: 1rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 1rem;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.08);
   }
 
   .product-card-photo {
+    position: relative;
     display: block;
     aspect-ratio: 1 / 1;
     background: var(--wash);
+    border-radius: 0.75rem;
     overflow: hidden;
   }
 
@@ -167,24 +184,37 @@ const waHref = item.title
   .product-card-body {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.45rem;
     flex: 1;
-    padding: 0.8rem 0 1rem;
+    padding: 0;
   }
 
-  /* Brand/seller line: small, gray, lowercase usernames. */
-  .product-card-seller {
+  /* Title first, brand tight underneath it, both above the photo. The
+     minimum height keeps every photo aligned in the same row of cards. */
+  .product-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-height: 3.7rem;
+  }
+
+  .product-card-brand {
+    margin: 0;
     font-size: var(--text-xs);
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    color: var(--ink-faint);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
   }
 
   .product-card-title {
     font-family: var(--font-body);
-    font-weight: 600;
-    font-size: var(--text-lg);
+    font-weight: 700;
+    font-size: var(--text-sm);
     line-height: var(--leading-snug);
+    letter-spacing: 0;
+    margin: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -197,39 +227,68 @@ const waHref = item.title
     color: inherit;
   }
 
-  /* Condition / talla / shipping: one small gray line. */
+  /* Size line below the purchase row: one small gray line. */
   .product-card-specs {
-    font-size: var(--text-sm);
+    margin: 0;
+    font-size: var(--text-xs);
     color: var(--ink-soft);
   }
 
-  /* Price row: price on the left, the discount badge and the optional
-      WhatsApp order link on the right — the card stays clean either way. */
+  /* Purchase row below the photo: the price sits on the left and the buy
+     button on the right, distributed with space-between. */
   .product-card-buy {
-    margin-top: auto;
-    padding-top: 0.35rem;
+    width: 100%;
+    padding-top: 0.65rem;
     display: flex;
-    align-items: flex-end;
+    flex-wrap: nowrap;
+    align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
   }
 
-  .product-card-price-block {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    min-width: 0;
+  .product-card-buy-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0.55rem 1rem;
+    border-radius: 0.65rem;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      background-color 120ms,
+      transform 120ms var(--ease-out);
+  }
+
+  .product-card-buy-button:active {
+    transform: scale(0.98);
+  }
+
+  /* The WhatsApp action participates in the same space-between row. */
+  .product-card-buy :global(.wa-compact) {
+    margin-left: 0;
   }
 
   /* The pre-discount price: struck through, gray, one step smaller than
       the selling price. It is the real list price eBay reported. */
   .product-card-original {
     display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
     align-items: baseline;
     gap: 0.35rem;
     margin: 0;
     font-size: var(--text-xs);
     color: var(--ink-faint);
+    white-space: nowrap;
   }
 
   .product-card-original-label {
@@ -244,28 +303,34 @@ const waHref = item.title
   }
 
   .product-card-price {
-    font-weight: 600;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
     letter-spacing: -0.01em;
     color: var(--ink);
+    white-space: nowrap;
   }
 
-  /* The offer badge: an ink square with white text — the same language as
-      the selected chip. It never invents a percentage: it prints the one
-      eBay reported. */
+  /* The offer badge sits over the photo's top-right corner. It never
+     invents a percentage: it prints the one eBay reported. */
   .product-card-discount {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
-    flex: 0 0 auto;
-    padding: 0.2rem 0.45rem;
+    padding: 0.25rem 0.5rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     letter-spacing: 0.02em;
     color: var(--paper);
     background: var(--ink);
-    border-radius: var(--radius);
+    border-radius: 0.45rem;
     white-space: nowrap;
   }
 
@@ -278,6 +343,10 @@ const waHref = item.title
       text-decoration: underline;
       text-decoration-thickness: 2px;
       text-underline-offset: 3px;
+    }
+
+    .product-card-buy-button:hover {
+      background: var(--accent-deep);
     }
   }
 </style>

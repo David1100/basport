@@ -59,3 +59,50 @@ export function storeDisplayName(username: string): string {
 export function storeDisplayNames(usernames: string[]): string[] {
   return usernames.map((username) => storeDisplayName(username));
 }
+
+/**
+ * The product BRAND (adidas, PUMA, Reebok…) — not the seller.
+ *
+ * The search summary carries no aspect data (no `localizedAspects` on the
+ * item summary at all), so the brand is derived from the listing title: the
+ * sellers of these stores always lead with the brand ("adidas men ADIZERO
+ * EVO SL EXO Shoes", "PUMA …"). Requesting the brand per item would mean
+ * one extra request per product on every page — too slow and it risks
+ * eBay's rate limit.
+ */
+const BRAND_NAMES: string[] = [
+  'adidas',
+  'reebok',
+  'puma',
+  'nike',
+  'new balance',
+  'asics',
+  'converse',
+  'vans',
+  'fila',
+  'skechers',
+  'under armour',
+  'diadora',
+  'lotto',
+  'umbro',
+  'salomon',
+  'hoka',
+  'crocs',
+];
+
+/**
+ * The brand of a listing, derived from its title. Returns '' when the
+ * title does not start with a known brand.
+ */
+export function brandFromTitle(title: string | null | undefined): string {
+  const raw = typeof title === 'string' ? title.trim().toLowerCase() : '';
+  if (!raw) return '';
+
+  // The brand leads the title; compare the first words so "adidas men …"
+  // matches "adidas" but a mid-title "nike" does not.
+  for (const brand of BRAND_NAMES) {
+    if (raw === brand) return brand;
+    if (raw.startsWith(`${brand} `)) return brand;
+  }
+  return '';
+}

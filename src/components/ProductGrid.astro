@@ -7,21 +7,28 @@
 // calling the rate service themselves.
 import ProductCard from './ProductCard.astro';
 import type { SearchItemView } from '../lib/ebay';
+import type { PricingOptions } from '../lib/markup';
 
 interface Props {
   items: SearchItemView[];
   /** Colombian pesos per 1 USD. 0 → the cards show the USD price. */
   rate?: number;
+  /** The profit markup applied to every price (see src/lib/markup.ts). */
+  markup?: number;
+  /** The pricing configuration (fixed gain per order by default). */
+  pricing?: PricingOptions;
+  /** Desktop columns: the home catalogue uses 5; /search uses 4 beside its filter sidebar. */
+  columns?: 4 | 5;
 }
 
-const { items, rate = 0 } = Astro.props;
+const { items, rate = 0, markup = 0, pricing, columns = 5 } = Astro.props;
 ---
 
-<ul class="product-grid">
+<ul class:list={['product-grid', columns === 4 && 'product-grid--four']}>
   {
     items.map((item, index) => (
       <li class="product-grid-cell rise" style={`--i:${Math.min(index, 11)}`}>
-        <ProductCard item={item} index={index} rate={rate} />
+        <ProductCard item={item} index={index} rate={rate} markup={markup} pricing={pricing} />
       </li>
     ))
   }
@@ -33,14 +40,35 @@ const { items, rate = 0 } = Astro.props;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
-    gap: clamp(1rem, 0.5rem + 1.6vw, 1.6rem);
-    /* The grid never overflows its column: the `minmax(min(100%, …))` above
-       already collapses the tracks, and this keeps the whole list fluid
-       inside the results column (and full width on the phone). */
+    /* Five products per row on desktop; narrower viewports step down so
+       the cards (title, brand, photo, price and buy button) stay legible. */
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: clamp(0.65rem, 0.35rem + 0.8vw, 1rem);
     width: 100%;
     max-width: 100%;
     min-width: 0;
+  }
+
+  .product-grid--four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  @media (max-width: 1100px) {
+    .product-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 700px) {
+    .product-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 420px) {
+    .product-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .product-grid-cell {

@@ -17,7 +17,7 @@
      background/foreground → white canvas + near-black ink; primary (CTA
      fills) → near-black ink with white text; secondary/muted/accent →
      light neutral gray hover surfaces; border/input → neutral hairline;
-     ring → the interactive deep blue (#194da7, AA with white) reserved
+     ring → the Basport brand blue (#35a7e0) reserved
      for focus; destructive keeps the error red. */
   --background: #ffffff;
   --foreground: #0a0a0a;
@@ -37,7 +37,7 @@
   --destructive-foreground: #ffffff;
   --border: #e5e5e5;
   --input: #e5e5e5;
-  --ring: #194da7;
+  --ring: #35a7e0;
 }
 
 @theme inline {
@@ -79,9 +79,9 @@
    near-black ink, light neutral grays, SQUARE edges everywhere, uppercase
    display type: Archivo Black for the big statements, Archivo semibold for
    headings, buttons, nav and kickers (the old mono kickers are retired
-   from the UI chrome). Color is rationed: the blue logo, the interactive
-   blues (#194da7 for links/focus fills that carry white text, #2a9cd9 for
-   borders/hover accents), the WhatsApp green CTA and the error red.
+   from the UI chrome). Color is rationed: the blue logo, the Basport
+   brand blue (#35a7e0 for links, focus, borders and hover accents), the
+   WhatsApp green CTA and the error red.
    ========================================================================== */
 
 :root {
@@ -93,8 +93,8 @@
   --ink-soft: #4a4a4a;
   --ink-faint: #6b6b6b;
   --rule: #e5e5e5;
-  --accent: #2a9cd9; /* blue: borders/hover accents */
-  --accent-deep: #194da7; /* blue: links + focus rings (AA with white) */
+  --accent: #35a7e0; /* Basport blue: borders/hover accents */
+  --accent-deep: #35a7e0; /* Basport blue: links + focus rings */
   --accent-wash: #ededed; /* neutral wash (selection, press states) */
 
   /* Type */
@@ -120,7 +120,10 @@
   --space-4: 1.5rem;
   --space-5: 2.5rem;
   --space-6: 4rem;
-  --container: 72rem;
+  /* The content spans the full viewport width (the store is a catalogue,
+     not a blog). The cap only prevents absurd line lengths on very wide
+     monitors — the product grid grows in COLUMNS, the cards never stretch. */
+  --container: 120rem;
   --gutter: clamp(1rem, 0.5rem + 2.5vw, 2.5rem);
   --radius: 0px;
 

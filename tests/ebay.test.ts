@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_STORE_CATEGORY_ID,
   buildSearchUrl,
   buildTokenRequest,
   EbayError,
@@ -185,6 +186,18 @@ describe('buildSearchUrl seller filter', () => {
       buildSearchUrl(CONFIG, { q: 'x', sellers: ['official_shoebacca', '', 'adidas'] }),
     ).toContain('filter=sellers:{official_shoebacca|adidas}');
   });
+
+  it('browses a category without a keyword (the whole store catalogue)', () => {
+    const url = buildSearchUrl(CONFIG, {
+      categoryIds: [ALL_STORE_CATEGORY_ID, 'junk', ''],
+      sellers: ['adidas_official'],
+    });
+    expect(url).toBe(
+      'https://api.ebay.com/buy/browse/v1/item_summary/search?category_ids=11450&limit=24&offset=0&filter=sellers:{adidas_official}',
+    );
+    expect(url).not.toContain('?q=');
+    expect(url).not.toContain('&q=');
+  });
 });
 
 describe('buildTokenRequest', () => {
@@ -315,6 +328,7 @@ describe('getSearchPage', () => {
       condition: 'NEW',
       itemLocation: 'Austin, TX',
       sellerName: 'seller-one',
+      brand: '',
       shipping: { value: '0.00', currency: 'USD' },
       quantity: 2,
     });
@@ -327,6 +341,7 @@ describe('getSearchPage', () => {
       condition: null,
       itemLocation: null,
       sellerName: null,
+      brand: '',
       shipping: null,
       quantity: null,
     });
@@ -770,6 +785,57 @@ describe('getSearchPageSorted', () => {
     expect(searchCall?.url).toContain('limit=100');
   });
 
+  it('defaults to ascending price when no sort is requested', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      q: 'sneakers',
+      limit: 3,
+      offset: 0,
+      clientId: 'sort-default-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items.map((item) => item.id)).toEqual(['v1|2|0', 'v1|3|0', 'v1|1|0']);
+  });
+
+  it('browses the whole-store category when no keyword is provided', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('/item_summary/search'),
+        respond: () => ({ status: 200, body: PRICED_BODY }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      categoryIds: [ALL_STORE_CATEGORY_ID],
+      sellers: ['adidas_official'],
+      limit: 2,
+      offset: 0,
+      clientId: 'catalog-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items.map((item) => item.id)).toEqual(['v1|2|0', 'v1|3|0']);
+    const searchCall = calls.find((call) => call.url.includes('/item_summary/search'));
+    expect(searchCall?.url).toContain('category_ids=11450');
+    expect(searchCall?.url).not.toContain('?q=');
+    expect(searchCall?.url).not.toContain('&q=');
+  });
+
   it('sorts by price descending and paginates the second page of the sorted slice', async () => {
     const { fn } = fakeFetch([
       {
@@ -905,6 +971,155 @@ describe('getSearchPageSorted', () => {
     });
     expect(result.items).toEqual([]);
     expect(calls).toHaveLength(0);
+  });
+
+  it('merges several categories for a price sort: dedupes by id, orders across categories, sums totals minus observed duplicates', async () => {
+    const { fn, calls } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('category_ids=111'),
+        respond: () => ({
+          status: 200,
+          body: {
+            total: 100,
+            itemSummaries: [
+              { itemId: 'v1|a1|0', title: 'A1', price: { value: '30.00', currency: 'USD' } },
+              { itemId: 'v1|shared|0', title: 'Shared', price: { value: '10.00', currency: 'USD' } },
+              { itemId: 'v1|a2|0', title: 'A2', price: { value: '50.00', currency: 'USD' } },
+            ],
+          },
+        }),
+      },
+      {
+        match: (url) => url.includes('category_ids=222'),
+        respond: () => ({
+          status: 200,
+          body: {
+            total: 200,
+            itemSummaries: [
+              { itemId: 'v1|shared|0', title: 'Shared', price: { value: '10.00', currency: 'USD' } },
+              { itemId: 'v1|b1|0', title: 'B1', price: { value: '20.00', currency: 'USD' } },
+              { itemId: 'v1|b2|0', title: 'B2', price: { value: '40.00', currency: 'USD' } },
+            ],
+          },
+        }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      categoryIds: ['111', '222'],
+      sellers: ['adidas_official'],
+      sort: 'precio_asc',
+      limit: 3,
+      offset: 1,
+      clientId: 'sort-multi-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    // Cross-category price order: 10 (shared) → 20 (b1) → 30 (a1) → 40 → 50;
+    // offset 1, limit 3 → b1, a1, b2. The shared id appears exactly once.
+    expect(result.items.map((item) => item.id)).toEqual(['v1|b1|0', 'v1|a1|0', 'v1|b2|0']);
+    // total = 100 + 200 − 1 duplicate observed in the fetched windows.
+    expect(result.total).toBe(299);
+    expect(result.sortedWindow).toBe(5);
+    // Each category was requested separately (the API 400s multi-category).
+    const searchCalls = calls.filter((call) => call.url.includes('/item_summary/search'));
+    expect(searchCalls).toHaveLength(2);
+    expect(searchCalls.every((call) => !call.url.includes('category_ids=111,222'))).toBe(true);
+    expect(searchCalls.some((call) => call.url.includes('category_ids=111'))).toBe(true);
+    expect(searchCalls.some((call) => call.url.includes('category_ids=222'))).toBe(true);
+  });
+
+  it('merges several categories round-robin for the relevance order', async () => {
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('category_ids=111'),
+        respond: () => ({
+          status: 200,
+          body: {
+            total: 10,
+            itemSummaries: [
+              { itemId: 'v1|a1|0', title: 'A1', price: { value: '1.00', currency: 'USD' } },
+              { itemId: 'v1|a2|0', title: 'A2', price: { value: '2.00', currency: 'USD' } },
+            ],
+          },
+        }),
+      },
+      {
+        match: (url) => url.includes('category_ids=222'),
+        respond: () => ({
+          status: 200,
+          body: {
+            total: 20,
+            itemSummaries: [
+              { itemId: 'v1|b1|0', title: 'B1', price: { value: '3.00', currency: 'USD' } },
+              { itemId: 'v1|b2|0', title: 'B2', price: { value: '4.00', currency: 'USD' } },
+            ],
+          },
+        }),
+      },
+    ]);
+    const result = await getSearchPageSorted({
+      categoryIds: ['111', '222'],
+      sort: 'relevancia',
+      limit: 3,
+      offset: 0,
+      clientId: 'sort-multi-rel-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(result.items.map((item) => item.id)).toEqual(['v1|a1|0', 'v1|b1|0', 'v1|a2|0']);
+    expect(result.total).toBe(30);
+    expect(result.sortedWindow).toBeNull();
+  });
+
+  it('merges the refinements of several categories by summing the counts', async () => {
+    const bodyFor = (brandCount: number) => ({
+      total: 10,
+      refinement: {
+        aspectDistributions: [
+          {
+            localizedAspectName: 'Brand',
+            aspectValueDistributions: [
+              { localizedAspectValue: 'adidas', matchCount: brandCount },
+            ],
+          },
+        ],
+      },
+    });
+    const { fn } = fakeFetch([
+      {
+        match: (url) => url.includes('/identity/'),
+        respond: () => ({ status: 200, body: { access_token: 'tok', expires_in: 7200 } }),
+      },
+      {
+        match: (url) => url.includes('category_ids=111'),
+        respond: () => ({ status: 200, body: bodyFor(10) }),
+      },
+      {
+        match: (url) => url.includes('category_ids=222'),
+        respond: () => ({ status: 200, body: bodyFor(7) }),
+      },
+    ]);
+    const distributions = await getRefinements({
+      categoryIds: ['111', '222'],
+      sellers: ['adidas_official'],
+      clientId: 'refine-multi-client',
+      clientSecret: 's',
+      fetchFn: fn,
+      nowFn: () => 1_000,
+    });
+    expect(distributions).toEqual([
+      { name: 'Brand', values: [{ value: 'adidas', count: 17 }] },
+    ]);
   });
 });
 

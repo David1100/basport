@@ -1,85 +1,191 @@
 ---
 // Announcement bar + masthead, sport-retail style. The bar is a plain
 // div (no links) carrying the store's shipping/payment promise; the
-// header is a single white row: logo left, uppercase Archivo nav, the
-// social glyphs at the far right. Static copy —
-// no server data is required to render it. The logo is the brand itself
-// (blue swoosh, black/white wordmark on opaque white), so the header
-// stays white and the image blends into it.
+// header is a single white row that spans the FULL viewport width:
+// logo left, uppercase Archivo nav, the search field in the middle and the
+// cart icon at the far right. Static copy — no server data is required to
+// render it. The logo is the brand itself (blue swoosh, black/white
+// wordmark on opaque white), so the header stays white and the image blends
+// into it.
 //
-// The social links are deliberate placeholders: href="#" exactly as the
-// user asked ("por ahora"), no target, no external URL. They never break
-// the zero-outbound-navigation invariant — a fragment link is internal.
-const isHome = Astro.url.pathname === '/';
-const isSearch = Astro.url.pathname.startsWith('/search');
+// The cart icon is a deliberate placeholder: href="#" (the user asked for
+// it "por ahora"), no target, no external URL. It never breaks the
+// zero-outbound-navigation invariant — a fragment link is internal.
+import SearchBar from './SearchBar.astro';
+import { allowedSellers } from '../lib/ebay';
+
+// "Catálogo" opens the complete inventory of the scoped stores: no keyword,
+// with the canonical seller allowlist in the URL.
+const catalogSellers = allowedSellers();
+const catalogHref =
+  catalogSellers.length > 0
+    ? `/search?sellers=${encodeURIComponent(catalogSellers.join(','))}`
+    : '/search';
+const isCatalog = Astro.url.pathname.startsWith('/search');
 ---
 
-<div class="announce">Artículos originales · Envíos internacionales a Colombia</div>
+<div class="site-head">
+  <div class="announce">Artículos originales · Envíos internacionales a Colombia</div>
 
-<header class="masthead">
-  <div class="masthead-row">
-    <a class="masthead-brand" href="/">
-      <img
-        src="/logo_principal.webp"
-        alt="Basport — Buenos Aires Sport"
-        width="68"
-        height="68"
-      />
-    </a>
-    <nav class="masthead-nav" aria-label="Principal">
-      <a href="/" aria-current={isHome ? 'page' : undefined}>Catálogo</a>
-      <a href="/search" aria-current={isSearch ? 'page' : undefined}>Búsqueda</a>
-    </nav>
-    <div class="masthead-right">
-      <ul class="masthead-social" aria-label="Redes sociales">
-        <li>
-          <a
-            class="social-link"
-            href="#"
-            aria-label="Instagram"
-            title="Instagram"
+  <header class="masthead">
+    <div class="masthead-row">
+      <a class="masthead-brand" href="/">
+        <img
+          src="/logo_principal.webp"
+          alt="Basport — Buenos Aires Sport"
+          width="68"
+          height="68"
+        />
+      </a>
+      <nav class="masthead-nav" aria-label="Principal">
+        <a href={catalogHref} aria-current={isCatalog ? 'page' : undefined}>Catálogo</a>
+      </nav>
+      <div class="masthead-search">
+        <SearchBar q="" size="compact" id="header-search-input" />
+      </div>
+      <div class="masthead-right">
+        <a class="cart-link" href="/carrito" aria-label="Carrito de compras" title="Carrito">
+          <svg
+            class="cart-glyph"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
           >
-            <svg
-              class="social-glyph"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <rect x="3.25" y="3.25" width="17.5" height="17.5" rx="5"></rect>
-              <circle cx="12" cy="12" r="4.1"></circle>
-              <circle cx="17.1" cy="6.9" r="1.15" fill="currentColor" stroke="none"></circle>
-            </svg>
-          </a>
-        </li>
-        <li>
-          <a class="social-link" href="#" aria-label="TikTok" title="TikTok">
-            <svg
-              class="social-glyph"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <circle cx="10.3" cy="14.7" r="4.3"></circle>
-              <path d="M14.6 14.7V3.6c0 2.4 1.9 4.3 4.3 4.3h1.7"></path>
-            </svg>
-          </a>
-        </li>
-      </ul>
+            <path d="M2.5 3h2.2l2.3 11.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L20.5 7H6.2"></path>
+            <circle cx="9.5" cy="19.5" r="1.4"></circle>
+            <circle cx="17" cy="19.5" r="1.4"></circle>
+          </svg>
+          <span class="cart-count" data-cart-count aria-hidden="true" hidden>0</span>
+        </a>
+      </div>
     </div>
-  </div>
-</header>
+  </header>
+
+  <script data-astro-rerun>
+    (() => {
+      // NOTE: this script is inline classic JS on purpose. A `data-astro-rerun`
+      // script is NOT bundled by Astro, so an `import` here would be a syntax
+      // error in the browser and the handler would never bind. The cart
+      // helpers are therefore inlined (the canonical implementation lives in
+      // src/lib/cart.ts and is covered by tests/cart.test.ts).
+      const CART_STORAGE_KEY = 'basport-cart-v1';
+      const CART_CHANGED_EVENT = 'basport:cart-changed';
+
+      const parseCart = (raw) => {
+        if (!raw) return [];
+        try {
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [];
+          return parsed.filter(
+            (item) => item && typeof item.id === 'string' && typeof item.title === 'string',
+          );
+        } catch {
+          return [];
+        }
+      };
+
+      const addCartItem = (items, product) => {
+        const index = items.findIndex((item) => item.id === product.id);
+        if (index < 0) return [...items, { ...product, quantity: 1 }];
+        return items.map((item, i) =>
+          i === index ? { ...product, quantity: (item.quantity ?? 1) + 1 } : item,
+        );
+      };
+
+      const cartCount = (items) =>
+        items.reduce(
+          (total, item) => total + (Number.isFinite(item?.quantity) ? item.quantity : 1),
+          0,
+        );
+      const readCart = () => {
+        try {
+          return parseCart(window.localStorage.getItem(CART_STORAGE_KEY));
+        } catch {
+          return [];
+        }
+      };
+
+      const update = () => {
+        const count = cartCount(readCart());
+        document.querySelectorAll('[data-cart-count]').forEach((badge) => {
+          badge.textContent = String(count);
+          badge.hidden = count === 0;
+        });
+      };
+
+      const handleAddToCart = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest('[data-add-to-cart]');
+        if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+
+        const { itemId, itemTitle, itemPrice, itemPriceCop, itemSize, itemColorway, itemImage } =
+          button.dataset;
+        if (!itemId || !itemTitle) return;
+
+        const parsedPriceCop = itemPriceCop ? Number(itemPriceCop) : NaN;
+        let cart;
+        try {
+          cart = addCartItem(readCart(), {
+            id: itemId,
+            title: itemTitle,
+            price: itemPrice ?? '',
+            ...(Number.isFinite(parsedPriceCop) && parsedPriceCop >= 0
+              ? { unitPriceCop: Math.round(parsedPriceCop) }
+              : {}),
+            ...(itemSize ? { size: itemSize } : {}),
+            ...(itemColorway ? { colorway: itemColorway } : {}),
+            ...(itemImage ? { imageUrl: itemImage } : {}),
+          });
+          window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+        } catch {
+          return;
+        }
+
+        document.dispatchEvent(
+          new CustomEvent(CART_CHANGED_EVENT, { detail: { count: cartCount(cart) } }),
+        );
+        update();
+
+        const originalLabel = button.textContent;
+        button.textContent = '✓ Añadido';
+        button.disabled = true;
+        window.setTimeout(() => {
+          button.textContent = originalLabel;
+          button.disabled = false;
+        }, 1600);
+      };
+
+      if (!window.__basportCartBoundV2) {
+        window.__basportCartBoundV2 = true;
+        document.addEventListener('click', handleAddToCart);
+        document.addEventListener(CART_CHANGED_EVENT, update);
+        window.addEventListener('storage', (event) => {
+          if (event.key === CART_STORAGE_KEY) update();
+        });
+        window.addEventListener('astro:page-load', update);
+      }
+      update();
+    })();
+  </script>
+</div>
 
 <style>
+  /* The announcement bar + masthead travel together as one sticky block:
+     the black bar must not slide under the fixed header while scrolling.
+     `position: sticky` (not fixed) keeps the normal document flow, so
+     nothing overlaps and the anchor jumps still work. */
+  .site-head {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--paper);
+  }
+
   .announce {
     background: var(--ink);
     color: var(--paper);
@@ -92,8 +198,7 @@ const isSearch = Astro.url.pathname.startsWith('/search');
   }
 
   .masthead {
-    max-width: var(--container);
-    margin-inline: auto;
+    width: 100%;
     padding-inline: var(--gutter);
     border-bottom: 1px solid var(--rule);
   }
@@ -141,25 +246,40 @@ const isSearch = Astro.url.pathname.startsWith('/search');
     color: var(--ink);
   }
 
-  /* Right-hand cluster: the social glyphs, glued to the far right edge. */
-  .masthead-right {
+  /* The search field sits in the header, between the nav and the cart.
+     It takes the free space and never pushes the cart off-screen. */
+  .masthead-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 22rem;
     margin-left: auto;
+  }
+
+  .masthead-search :global(.searchbar) {
+    max-width: none;
+  }
+
+  .masthead-search :global(.searchbar-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Right-hand cluster: the cart icon, glued to the far right edge. */
+  .masthead-right {
     display: flex;
     align-items: center;
     gap: clamp(0.75rem, 2vw, 1.5rem);
   }
 
-  .masthead-social {
-    list-style: none;
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    margin: 0;
-    padding: 0;
-  }
-
   /* 44px tap target around a 26px monochrome glyph. */
-  .social-link {
+  .cart-link {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -170,10 +290,48 @@ const isSearch = Astro.url.pathname.startsWith('/search');
     transition: color 120ms;
   }
 
-  .social-glyph {
+  .cart-count {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--accent-deep);
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cart-count[hidden] {
+    display: none;
+  }
+
+  .cart-glyph {
     width: 26px;
     height: 26px;
     display: block;
+  }
+
+  @media (max-width: 900px) {
+    /* Below tablet the field moves under the row: the header stays one line. */
+    .masthead-row {
+      flex-wrap: wrap;
+    }
+
+    .masthead-search {
+      order: 3;
+      flex-basis: 100%;
+      max-width: none;
+      margin-left: 0;
+      padding-bottom: 0.5rem;
+    }
   }
 
   @media (max-width: 420px) {

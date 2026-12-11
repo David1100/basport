@@ -27,6 +27,15 @@
  * the real numeric USD value (see src/lib/filters.ts) — never on the
  * rounded COP string — so the order the customer sees stays truthful.
  */
+import {
+  applyMarkup,
+  DEFAULT_MARKUP,
+  defaultPricing,
+  parseMarkup,
+  sellingPrice,
+  type PricingMode,
+  type PricingOptions,
+} from './markup';
 
 export type FetchFn = typeof fetch;
 export type NowFn = () => number;
@@ -183,16 +192,30 @@ export function formatRateDate(isoLike: string): string {
 /**
  * A COP price range: "$73.696 – $98.261". A single value prints as one
  * price. Null when a bound is missing or the rate is unusable.
+ *
+ * The markup applies to both bounds, so the range shows the selling prices.
  */
 export function formatCopRange(
   minUsd: number | null,
   maxUsd: number | null,
   rate: number,
+  markup = 0,
+  pricing?: PricingOptions,
 ): string | null {
   if (minUsd === null || maxUsd === null) return null;
   if (!usableRate(rate)) return null;
-  const low = formatCop(minUsd, rate);
-  const high = formatCop(maxUsd, rate);
+
+  const sell = (usd: number): number => {
+    if (pricing && pricing.mode === 'fixed') {
+      return sellingPrice(usd * rate, pricing, markup) / rate;
+    }
+    return pricing
+      ? sellingPrice(usd, pricing, markup)
+      : applyMarkup(usd, markup);
+  };
+
+  const low = formatCop(sell(minUsd), rate);
+  const high = formatCop(sell(maxUsd), rate);
   if (low === PRICE_PLACEHOLDER || high === PRICE_PLACEHOLDER) return null;
   if (minUsd === maxUsd) return low;
   return `${low} – ${high}`;
@@ -217,20 +240,41 @@ export interface PriceLike {
  *
  * The conversion always happens on the NUMERIC USD value, never on a
  * rounded string, so the displayed pesos are exact to the peso.
+ *
+ * `markup` is the operator's profit margin (see src/lib/markup.ts): the
+ * selling price is the cost plus that margin, so the customer pays for the
+ * international shipping and the business. A markup of 0 leaves the price
+ * untouched.
  */
 export function formatPriceForDisplay(
   price: PriceLike | null | undefined,
   rate: number,
+  markup = 0,
+  pricing?: PricingOptions,
 ): string {
   const raw = (price?.value ?? '').trim();
   if (!raw) return PRICE_PLACEHOLDER;
   const numeric = Number(raw);
   if (!Number.isFinite(numeric)) return PRICE_PLACEHOLDER;
-  if (usableRate(rate)) {
-    const cop = formatCop(numeric, rate);
-    return cop === PRICE_PLACEHOLDER ? formatUsd(numeric) : cop;
+
+  // The fixed-gain mode works in COP (cost + shipping + target profit), so
+  // the USD cost is converted FIRST and the result converted back for the
+  // display. Without a rate there is no way to price a fixed gain, so the
+  // percentage markup applies.
+  if (pricing && pricing.mode === 'fixed' && usableRate(rate)) {
+    const costCop = numeric * rate;
+    const sellingCop = sellingPrice(costCop, pricing, markup);
+    return formatCop(sellingCop / rate, rate);
   }
-  return formatUsd(numeric);
+
+  const selling = pricing
+    ? sellingPrice(numeric, pricing, markup)
+    : applyMarkup(numeric, markup);
+  if (usableRate(rate)) {
+    const cop = formatCop(selling, rate);
+    return cop === PRICE_PLACEHOLDER ? formatUsd(selling) : cop;
+  }
+  return formatUsd(selling);
 }
 
 /* ------------------------------------------------------------------ */
@@ -301,6 +345,44 @@ export function envCopEnabled(raw?: string): boolean {
   const normalized = value.trim().toLowerCase();
   if (normalized === '') return true;
   return !['0', 'false', 'no', 'off'].includes(normalized);
+}
+
+/**
+ * The profit markup from `PROFIT_MARKUP` (server-side, never PUBLIC_).
+ * Unset or unusable → the default markup. See src/lib/markup.ts.
+ */
+export function envMarkup(raw?: string): number {
+  const value = raw ?? envValue('PROFIT_MARKUP');
+  return parseMarkup(value) ?? DEFAULT_MARKUP;
+}
+
+/**
+ * The pricing configuration from the environment:
+ *
+ *   PRICING_MODE=fixed|percent  (default: fixed — the operator's goal is a
+ *                                 constant gain per order)
+ *   PROFIT_TARGET=80000         (the gain per order, in COP)
+ *   SHIPPING_COST=50000         (the operator's shipping cost per order)
+ *   MAX_PRICE_RATIO=3           (the selling price never exceeds 3× the cost)
+ */
+export function envPricing(): PricingOptions {
+  const modeRaw = (envValue('PRICING_MODE') ?? '').trim().toLowerCase();
+  const mode: PricingMode = modeRaw === 'percent' ? 'percent' : 'fixed';
+
+  const profitRaw = Number.parseFloat((envValue('PROFIT_TARGET') ?? '').trim());
+  const shippingRaw = Number.parseFloat((envValue('SHIPPING_COST') ?? '').trim());
+  const ratioRaw = Number.parseFloat((envValue('MAX_PRICE_RATIO') ?? '').trim());
+
+  const defaults = defaultPricing();
+  return {
+    mode,
+    profitTarget:
+      Number.isFinite(profitRaw) && profitRaw > 0 ? profitRaw : defaults.profitTarget,
+    shippingCost:
+      Number.isFinite(shippingRaw) && shippingRaw >= 0 ? shippingRaw : defaults.shippingCost,
+    maxRatio:
+      Number.isFinite(ratioRaw) && ratioRaw >= 1 ? ratioRaw : defaults.maxRatio,
+  };
 }
 
 /**

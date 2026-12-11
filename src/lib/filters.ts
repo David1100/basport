@@ -2,8 +2,8 @@
  * Storefront filters — pure string/array logic with no env or network
  * access, so it is trivially unit-testable.
  *
- * The panel on /search is built from FOUR independent controls (marca,
- * talla, género, orden). Every value that arrives from the URL is treated
+ * The panel on /search is built from FIVE independent controls (tipo,
+ * marca, talla, género, orden). Every value that arrives from the URL is treated
  * as hostile input: it is validated against a fixed set (gender, sort) or
  * against the ALLOWLISTS the caller passes in (the size and brand values
  * eBay itself reported in its refinement distributions for the current
@@ -29,6 +29,12 @@
  * - ORDEN → `newlyListed` is delegated to eBay; the price orders are
  *   applied SERVER-SIDE (eBay ignores `sort=price_asc|price_desc` when a
  *   filter is present), see `sortItemsByPrice`.
+ * - TIPO → the eBay CATEGORY. The Browse API accepts ONLY ONE category per
+ *   request (every multi-category `category_ids=a,b` returns HTTP 400,
+ *   live-verified), so a type that spans several categories is fetched
+ *   category by category and merged server-side (see `categoryIdsForType`
+ *   and `getSearchPageSorted` in ebay.ts). `todos` means no type cut: the
+ *   whole-store root category 11450, exactly as before this filter.
  */
 
 /** The four gender options of the panel. */
@@ -37,11 +43,15 @@ export type GenderFilter = 'hombre' | 'mujer' | 'nino' | 'nina' | 'todos';
 /** The four order options of the panel. */
 export type SortOption = 'relevancia' | 'precio_asc' | 'precio_desc' | 'nuevos';
 
+/** The product-type options of the panel (calzado / ropa / accesorios). */
+export type TypeFilter = 'todos' | 'calzado' | 'ropa' | 'accesorios';
+
 export interface FilterSelection {
   gender: GenderFilter;
   size: string | null;
   brand: string | null;
   sort: SortOption;
+  type: TypeFilter;
 }
 
 export interface FilterAllowlists {
@@ -65,6 +75,8 @@ export interface AspectDistribution {
 
 const GENDERS: readonly GenderFilter[] = ['hombre', 'mujer', 'nino', 'nina', 'todos'];
 
+const TYPES: readonly TypeFilter[] = ['todos', 'calzado', 'ropa', 'accesorios'];
+
 /**
  * The URL tokens of the sort control → the canonical option.
  *
@@ -82,9 +94,16 @@ const SORT_TOKENS: Record<string, SortOption> = {
   nuevos: 'nuevos',
 };
 
-/** Default selection: no gender, no size, no brand, eBay's own relevance. */
+/**
+ * Default selection: no gender, no size, no brand — and PRICE ASCENDING.
+ *
+ * The operator asked for the catalogue to always be ordered from the
+ * cheapest to the most expensive, so "menor a mayor" is the default view
+ * and the URL does not need a `sort` parameter for it. "Relevancia" stays
+ * available as an explicit choice.
+ */
 export function defaultFilters(): FilterSelection {
-  return { gender: 'todos', size: null, brand: null, sort: 'relevancia' };
+  return { gender: 'todos', size: null, brand: null, sort: 'precio_asc', type: 'todos' };
 }
 
 /** Read one key out of either URLSearchParams or a plain record. */
@@ -131,7 +150,10 @@ export function parseFilters(
     : 'todos';
 
   const rawSort = asTrimmed(readParam(source, 'sort'));
-  const sort = SORT_TOKENS[rawSort.toLowerCase()] ?? 'relevancia';
+  // No `sort` parameter → the operator's default: cheapest first.
+  const sort = rawSort
+    ? (SORT_TOKENS[rawSort.toLowerCase()] ?? 'precio_asc')
+    : 'precio_asc';
 
   const rawSize = asTrimmed(readParam(source, 'size'));
   const size = rawSize ? matchAllowlist(rawSize, allowlists.sizes) : null;
@@ -139,7 +161,10 @@ export function parseFilters(
   const rawBrand = asTrimmed(readParam(source, 'brand'));
   const brand = rawBrand ? matchAllowlist(rawBrand, allowlists.brands) : null;
 
-  return { gender, size, brand, sort };
+  const rawType = asTrimmed(readParam(source, 'tipo')).toLowerCase();
+  const type = (TYPES as string[]).includes(rawType) ? (rawType as TypeFilter) : 'todos';
+
+  return { gender, size, brand, sort, type };
 }
 
 /**
@@ -169,6 +194,59 @@ export function genderQuery(baseQuery: string, gender: GenderFilter): string {
   // Strip a gender word the base query already carries, then prepend ours.
   const stripped = base.replace(GENDER_WORD_PATTERN, ' ').replace(/\s+/g, ' ').trim();
   return stripped ? `${word} ${stripped}` : word;
+}
+
+/**
+ * The eBay category ids each product type spans, narrowed by gender.
+ *
+ * LIVE-VERIFIED against the Browse API with the three-store seller filter
+ * on (totals in parentheses): CALZADO — Men's Shoes 93427 (7,986), Women's
+ * Shoes 3034 (7,682), Boys' Shoes 57929, Girls' Shoes 57974, Unisex Kids'
+ * Shoes 155202 (2,267), Baby Shoes 147285 (921); ROPA — Men's Clothing 1059
+ * (288), Women's Clothing 15724 (203), Unisex Kids' Clothing 155198 (29),
+ * Girls' Clothing 11462 (59); ACCESORIOS — Men's Accessories 4250 (137),
+ * Women's Accessories 4251 (47), Hats 45230 (29), Bags 52357 (14), Socks
+ * 11511 + 175697 (39 + 7), Gloves 2994 + 57277 (4 + 12). `Athletic Shoes`
+ * 95672 (4,133) is deliberately NOT part of the calzado union: it overlaps
+ * the gender roots and would double-count its listings.
+ *
+ * A specific gender narrows to that audience's category; `todos` unions the
+ * audience roots. `todos` TYPE returns [] — the sentinel for "use the
+ * whole-store root category 11450" (see ebay.ts ALL_STORE_CATEGORY_ID).
+ *
+ * These ids are a FIXED mapping: no URL string ever becomes a category id.
+ * Every call returns a fresh, deduped array.
+ */
+const TYPE_CATEGORY_IDS: Record<Exclude<TypeFilter, 'todos'>, Record<GenderFilter, string[]>> = {
+  calzado: {
+    hombre: ['93427'],
+    mujer: ['3034'],
+    nino: ['57929', '155202'],
+    nina: ['57974', '155202'],
+    todos: ['93427', '3034', '57929', '57974', '155202', '147285'],
+  },
+  ropa: {
+    hombre: ['1059'],
+    mujer: ['15724'],
+    nino: ['155198'],
+    nina: ['11462', '155198'],
+    todos: ['1059', '15724', '155198', '11462'],
+  },
+  accesorios: {
+    hombre: ['4250'],
+    mujer: ['4251'],
+    nino: ['45230', '52357', '11511', '175697', '2994', '57277'],
+    nina: ['45230', '52357', '11511', '175697', '2994', '57277'],
+    todos: ['4250', '4251', '45230', '52357', '11511', '175697', '2994', '57277'],
+  },
+};
+
+export function categoryIdsForType(type: TypeFilter, gender: GenderFilter): string[] {
+  if (!type || type === 'todos') return [];
+  const byGender = TYPE_CATEGORY_IDS[type];
+  if (!byGender) return [];
+  const ids = byGender[gender] ?? byGender.todos;
+  return [...new Set(ids)];
 }
 
 /**
@@ -215,7 +293,8 @@ export function buildFilterParams(filters: FilterSelection): string {
   if (filters.gender && filters.gender !== 'todos') params.set('g', filters.gender);
   if (filters.size) params.set('size', filters.size);
   if (filters.brand) params.set('brand', filters.brand);
-  if (filters.sort && filters.sort !== 'relevancia') params.set('sort', sortToken(filters.sort));
+  if (filters.sort && filters.sort !== 'precio_asc') params.set('sort', sortToken(filters.sort));
+  if (filters.type && filters.type !== 'todos') params.set('tipo', filters.type);
   return params.toString();
 }
 
@@ -335,4 +414,48 @@ export function distributionValues(
     .map((value, index) => ({ value, index }))
     .sort((a, b) => (b.value.count - a.value.count) || (a.index - b.index))
     .map((entry) => entry.value);
+}
+
+/**
+ * Merge the refinement distributions of several category requests into one.
+ *
+ * The Browse API accepts only ONE category per request, so a product type
+ * spanning several categories is fetched once per category and its
+ * distributions merged here: union by aspect name (case-insensitive, the
+ * first-seen casing wins), and per value the match counts are SUMMED (also
+ * case-insensitive, first-seen casing/order kept). The inputs are never
+ * mutated — the result is built from fresh objects.
+ */
+export function mergeDistributions(lists: AspectDistribution[][]): AspectDistribution[] {
+  const merged: AspectDistribution[] = [];
+  const byName = new Map<string, AspectDistribution>();
+  const valueIndex = new Map<string, Map<string, AspectValue>>();
+
+  for (const list of lists ?? []) {
+    for (const dist of list ?? []) {
+      if (!dist || typeof dist.name !== 'string' || !dist.name.trim()) continue;
+      const nameKey = dist.name.trim().toLowerCase();
+      let target = byName.get(nameKey);
+      if (!target) {
+        target = { name: dist.name, values: [] };
+        byName.set(nameKey, target);
+        valueIndex.set(nameKey, new Map());
+        merged.push(target);
+      }
+      const valuesByKey = valueIndex.get(nameKey)!;
+      for (const entry of dist.values ?? []) {
+        if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) continue;
+        const valueKey = entry.value.trim().toLowerCase();
+        const existing = valuesByKey.get(valueKey);
+        if (existing) {
+          existing.count += entry.count;
+        } else {
+          const copy = { value: entry.value, count: entry.count };
+          valuesByKey.set(valueKey, copy);
+          target.values.push(copy);
+        }
+      }
+    }
+  }
+  return merged;
 }

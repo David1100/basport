@@ -17,3 +17,5 @@ yarn-error.log
 
 # engram memory state (local tool data)
 .engram/
+.vercel
+.env*

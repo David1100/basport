@@ -11,6 +11,7 @@ import Pagination from '../components/Pagination.astro';
 import FilterPanel from '../components/FilterPanel.astro';
 import StatusMessage from '../components/StatusMessage.astro';
 import {
+  ALL_STORE_CATEGORY_ID,
   allowedSellers,
   explainEbayError,
   getRefinements,
@@ -19,10 +20,11 @@ import {
 } from '../lib/ebay';
 import { parseSellerSelection } from '../lib/sellers';
 import { storeDisplayNames } from '../lib/stores';
-import { envCopEnabled, getRate } from '../lib/currency';
+import { envCopEnabled, envMarkup, envPricing, getRate } from '../lib/currency';
 import {
   aspectFilterParam,
   buildFilterParams,
+  categoryIdsForType,
   distributionValues,
   findDistribution,
   genderQuery,
@@ -83,14 +85,45 @@ let brands: AspectValue[] = [];
 let sizes: AspectValue[] = [];
 let filters = parseFilters(params);
 
-if (q) {
+// With no keyword the page is the whole catalogue of the scoped stores:
+// browse the Clothing, Shoes & Accessories root category instead of asking
+// for a search term (live-verified: eBay 400s a sellers-only request).
+const isAllCatalog = !q;
+
+// The product type (preliminary parse — size/brand are not validated yet,
+// but gender and type come from fixed sets, so they are already final).
+// A selected type scopes the refinements to ITS categories (merged
+// server-side, one category per request), so the brands and sizes stay
+// truthful to the selection; `todos` keeps the previous behaviour (the
+// root category for the whole catalogue, the bare keyword otherwise).
+const preliminaryTypeCategoryIds =
+  filters.type !== 'todos' ? categoryIdsForType(filters.type, filters.gender) : [];
+const refinementCategoryIds =
+  preliminaryTypeCategoryIds.length > 0
+    ? preliminaryTypeCategoryIds
+    : isAllCatalog
+      ? [ALL_STORE_CATEGORY_ID]
+      : undefined;
+
+if (q || isAllCatalog || preliminaryTypeCategoryIds.length > 0) {
   try {
     const distributions = await getRefinements({
       q,
+      categoryIds: refinementCategoryIds,
       sellers: activeSellers,
     });
     brands = distributionValues(findDistribution(distributions, 'Brand'));
     sizes = distributionValues(findDistribution(distributions, 'US Shoe Size'));
+    if ((isAllCatalog || preliminaryTypeCategoryIds.length > 0) && sizes.length === 0) {
+      // The root category distribution carries no shoe-size aspect, so the
+      // size options come from the scoped shoes category instead.
+      const shoeDistributions = await getRefinements({
+        q: 'sneakers',
+        categoryIds: [SHOE_CATEGORY_ID],
+        sellers: activeSellers,
+      });
+      sizes = distributionValues(findDistribution(shoeDistributions, 'US Shoe Size'));
+    }
   } catch (err) {
     failure = explainEbayError(err);
   }
@@ -103,8 +136,24 @@ filters = parseFilters(params, {
   brands: brands.map((entry) => entry.value),
 });
 
-// The gender narrows the query text (the only mechanism that works).
+// The gender narrows the query text (the only mechanism that works). With
+// no keyword and no gender, the scoped query stays empty and the request
+// browses the whole-store category instead.
+//
+// The product type narrows by CATEGORY: when a type is selected its
+// categories apply even together with a keyword/gender query (category +
+// q is supported; only several categories in ONE request is not — the
+// request layer fetches and merges them). `todos` keeps the behaviour
+// above exactly.
 const scopedQuery = genderQuery(q, filters.gender);
+const typeCategoryIds =
+  filters.type !== 'todos' ? categoryIdsForType(filters.type, filters.gender) : [];
+const requestCategoryIds =
+  typeCategoryIds.length > 0
+    ? typeCategoryIds
+    : scopedQuery
+      ? undefined
+      : [ALL_STORE_CATEGORY_ID];
 
 // The size and the brand narrow the aspect filter. Both values come from
 // eBay's own refinement distribution (the aspect filter is case
@@ -116,10 +165,11 @@ const aspectFilters = [
 const aspectFilter = aspectFilters.length > 0 ? aspectFilters.join(',') : undefined;
 
 // The results, with every filter applied and the order resolved.
-if (q && !failure) {
+if ((scopedQuery || requestCategoryIds) && !failure) {
   try {
     result = await getSearchPageSorted({
       q: scopedQuery,
+      categoryIds: requestCategoryIds,
       limit,
       offset,
       sellers: activeSellers,
@@ -137,12 +187,18 @@ if (q && !failure) {
 // part in a comparison.
 const rateInfo = await getRate();
 const rate = envCopEnabled() ? rateInfo.rate : 0;
+// The operator's profit markup (env PROFIT_MARKUP, default 35%): the
+// selling price the customer sees is the cost plus that margin, which has
+// to cover the international shipping to Colombia.
+const markup = envMarkup();
+// The pricing configuration (fixed gain per order by default).
+const pricing = envPricing();
 
 // The serialized filters: every link and every page carries them.
 const filterParams = buildFilterParams(filters);
 
-const sellerParam =
-  activeSellers.length > 0 ? `&sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
+const sellerQuery =
+  activeSellers.length > 0 ? `sellers=${encodeURIComponent(activeSellers.join(','))}` : '';
 
 /**
  * The active filters as removable chips — the row that sits ABOVE the
@@ -157,6 +213,12 @@ const GENDER_LABELS: Record<string, string> = {
   nina: 'Niña',
 };
 
+const TYPE_LABELS: Record<string, string> = {
+  calzado: 'Calzado',
+  ropa: 'Ropa',
+  accesorios: 'Accesorios',
+};
+
 const SORT_LABELS: Record<string, string> = {
   relevancia: 'Relevancia',
   precio_asc: 'Precio: menor a mayor',
@@ -168,10 +230,20 @@ const SORT_LABELS: Record<string, string> = {
 const hrefWithout = (patch: Record<string, unknown>): string => {
   const merged = { ...filters, ...patch } as typeof filters;
   const params = buildFilterParams(merged);
-  return `/search?q=${encodeURIComponent(q)}${sellerParam}${params ? `&${params}` : ''}`;
+  const query = [q ? `q=${encodeURIComponent(q)}` : null, sellerQuery || null, params || null]
+    .filter((part): part is string => Boolean(part))
+    .join('&');
+  return query ? `/search?${query}` : '/search';
 };
 
 const activeChips: Array<{ key: string; label: string; href: string }> = [];
+if (filters.type !== 'todos' && TYPE_LABELS[filters.type]) {
+  activeChips.push({
+    key: 'tipo',
+    label: `Tipo: ${TYPE_LABELS[filters.type]}`,
+    href: hrefWithout({ type: 'todos' }),
+  });
+}
 if (filters.gender !== 'todos' && GENDER_LABELS[filters.gender]) {
   activeChips.push({
     key: 'genero',
@@ -193,19 +265,31 @@ if (filters.brand) {
     href: hrefWithout({ brand: null }),
   });
 }
-if (filters.sort !== 'relevancia' && SORT_LABELS[filters.sort]) {
+if (filters.sort !== 'precio_asc' && SORT_LABELS[filters.sort]) {
   activeChips.push({
     key: 'orden',
     label: `Orden: ${SORT_LABELS[filters.sort]}`,
-    href: hrefWithout({ sort: 'relevancia' }),
+    href: hrefWithout({ sort: 'precio_asc' }),
   });
 }
 
-/** Clear every filter (back to the plain search). */
-const clearHref = hrefWithout({ gender: 'todos', size: null, brand: null, sort: 'relevancia' });
-const firstPageHref = `/search?q=${encodeURIComponent(q)}&limit=${DEFAULT_LIMIT}&offset=0${sellerParam}${
-  filterParams ? `&${filterParams}` : ''
-}`;
+/** Clear every filter (back to the plain search, still cheapest-first). */
+const clearHref = hrefWithout({
+  gender: 'todos',
+  size: null,
+  brand: null,
+  sort: 'precio_asc',
+  type: 'todos',
+});
+const firstPageHref = `/search?${[
+  q ? `q=${encodeURIComponent(q)}` : null,
+  `limit=${DEFAULT_LIMIT}`,
+  'offset=0',
+  sellerQuery || null,
+  filterParams || null,
+]
+  .filter((part): part is string => Boolean(part))
+  .join('&')}`;
 
 // Honest note about the price order: eBay ignores its own price sorts
 // whenever a filter is present, so the order is computed on the server over
@@ -215,7 +299,12 @@ const windowExhausted = result?.windowExhausted ?? false;
 const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'precio_desc';
 ---
 
-<Layout title={q ? `“${q}” — resultados · Basport` : 'Búsqueda · Basport'}>
+<Layout title={q ? `“${q}” — resultados · Basport` : 'Catálogo completo · Basport'}>
+  <div class="catalog-loader" role="status" aria-live="polite" aria-hidden="true">
+    <span class="catalog-loader-spinner" aria-hidden="true"></span>
+    <span>Cargando catálogo…</span>
+  </div>
+
   <section class="container page-head rise" style="--i:0">
     <p class="kicker">Catálogo / Búsqueda</p>
     {
@@ -226,16 +315,14 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
             {activeSellerNames.map((name, index) => (
               <>
                 {index > 0 && ' · '}
-                <span class="seller-kicker-name" title={activeSellers[index]}>
-                  {name}
-                </span>
+                <span class="seller-kicker-name">{name}</span>
               </>
             ))}
           </span>
         </p>
       )
     }
-    <h1 class="page-title">{q ? `“${q}”` : 'Busca en el catálogo'}</h1>
+    <h1 class="page-title">{q ? `“${q}”` : 'Catálogo completo'}</h1>
     <div class="page-head-search">
       <SearchBar q={q} size="compact" id="search-page-input" />
     </div>
@@ -243,18 +330,8 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
 
   <section class="container page-body">
     {
-      !q && (
-        <StatusMessage
-          tone="info"
-          title="Escribe algo para buscar…"
-          detail="Prueba “botas de cuero” o “zapatillas running” — o empieza por los atajos de la portada."
-        />
-      )
-    }
-
-    {
       failure && (
-        <StatusMessage tone="error" title="No pudimos traer los resultados del marketplace.">
+        <StatusMessage tone="error" title="No pudimos traer los resultados.">
           <p class="status-english" lang="en">{failure.title}</p>
           <p class="status-english" lang="en">{failure.detail}</p>
         </StatusMessage>
@@ -262,7 +339,7 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
     }
 
     {
-      q && !failure && (
+      (scopedQuery || requestCategoryIds) && !failure && (
         <div class="search-layout">
           <aside class="search-filters" aria-label="Filtros de la búsqueda">
             <FilterPanel
@@ -308,7 +385,13 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
               result && result.items.length === 0 && result.total === 0 && (
                 <StatusMessage
                   tone="info"
-                  title={`No hay resultados para “${q}”.`}
+                  title={
+                    activeChips.length > 0
+                      ? 'Sin resultados para esta combinación de filtros.'
+                      : q
+                        ? `No hay resultados para “${q}”.`
+                        : 'No hay productos en el catálogo.'
+                  }
                   detail="Revisa la ortografía, o quita un filtro para ampliar la búsqueda."
                 />
               )
@@ -337,7 +420,7 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
             {
               result && result.items.length > 0 && (
                 <>
-                  <ProductGrid items={result.items} rate={rate} />
+                  <ProductGrid items={result.items} rate={rate} markup={markup} pricing={pricing} columns={4} />
                   <Pagination
                     q={q}
                     offset={offset}
@@ -354,13 +437,124 @@ const priceSortActive = filters.sort === 'precio_asc' || filters.sort === 'preci
       )
     }
   </section>
+
+  <script data-astro-rerun>
+    (() => {
+      if (window.__basportCatalogLoaderBound) return;
+      window.__basportCatalogLoaderBound = true;
+
+      let hideTimer = 0;
+      const setVisible = (visible) => {
+        document.querySelectorAll('.catalog-loader').forEach((loader) => {
+          loader.classList.toggle('is-visible', visible);
+          loader.setAttribute('aria-hidden', String(!visible));
+        });
+      };
+      const show = () => {
+        setVisible(true);
+        window.clearTimeout(hideTimer);
+        hideTimer = window.setTimeout(() => setVisible(false), 8000);
+      };
+      const hide = () => {
+        window.clearTimeout(hideTimer);
+        setVisible(false);
+      };
+
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const target = event.target instanceof Element ? event.target : null;
+          const anchor = target?.closest('a[href]');
+          if (!(anchor instanceof HTMLAnchorElement)) return;
+          if (!anchor.closest('.search-layout')) return;
+          let url;
+          try {
+            url = new URL(anchor.href, window.location.href);
+          } catch {
+            return;
+          }
+          if (url.origin === window.location.origin && url.pathname === '/search') show();
+        },
+        true,
+      );
+
+      document.addEventListener(
+        'submit',
+        (event) => {
+          const form = event.target instanceof HTMLFormElement ? event.target : null;
+          if (form?.getAttribute('action') === '/search') show();
+        },
+        true,
+      );
+
+      window.addEventListener('astro:page-load', hide);
+      window.addEventListener('pageshow', hide);
+    })();
+  </script>
 </Layout>
 
 <style>
   .page-head {
+    padding-top: 20px;
     padding-bottom: var(--space-4);
     border-bottom: 1px solid var(--rule);
     margin-bottom: var(--space-5);
+  }
+
+  /* Shown the instant a filter/search navigation starts, so the catalog
+     never looks frozen while the server renders the next page. */
+  .catalog-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    background: rgb(255 255 255 / 0.82);
+    color: var(--ink);
+    font-size: var(--text-base);
+    font-weight: 600;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 160ms ease,
+      visibility 160ms ease;
+  }
+
+  .catalog-loader.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .catalog-loader-spinner {
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    border: 3px solid var(--rule);
+    border-top-color: var(--accent);
+    animation: catalog-loader-spin 0.8s linear infinite;
+  }
+
+  @keyframes catalog-loader-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .catalog-loader {
+      transition: none;
+    }
+
+    .catalog-loader-spinner {
+      animation: none;
+    }
   }
 
   .page-title {

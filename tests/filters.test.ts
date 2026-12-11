@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   aspectFilterParam,
   buildFilterParams,
+  categoryIdsForType,
+  defaultFilters,
   genderQuery,
+  mergeDistributions,
   parseAspectDistributions,
   parseFilters,
   sortItemsByPrice,
   type AspectDistribution,
   type GenderFilter,
   type SortOption,
+  type TypeFilter,
 } from '../src/lib/filters';
 import type { SearchItemView } from '../src/lib/ebay';
 
@@ -36,7 +40,15 @@ describe('parseFilters', () => {
       gender: 'todos',
       size: null,
       brand: null,
-      sort: 'relevancia',
+      sort: 'precio_asc',
+      type: 'todos',
+    });
+    expect(defaultFilters()).toEqual({
+      gender: 'todos',
+      size: null,
+      brand: null,
+      sort: 'precio_asc',
+      type: 'todos',
     });
   });
 
@@ -47,6 +59,7 @@ describe('parseFilters', () => {
       size: '9.5',
       brand: 'adidas',
       sort: 'precio_asc',
+      type: 'todos',
     });
   });
 
@@ -56,7 +69,23 @@ describe('parseFilters', () => {
       size: null,
       brand: null,
       sort: 'nuevos',
+      type: 'todos',
     });
+  });
+
+  it('reads a valid product type from the "tipo" parameter', () => {
+    expect(parseFilters(new URLSearchParams('tipo=calzado')).type).toBe('calzado');
+    expect(parseFilters(new URLSearchParams('tipo=ropa')).type).toBe('ropa');
+    expect(parseFilters(new URLSearchParams('tipo=accesorios')).type).toBe('accesorios');
+    expect(parseFilters({ tipo: 'ropa' }).type).toBe('ropa');
+  });
+
+  it('falls back to "todos" for an absent or unknown product type', () => {
+    expect(parseFilters(new URLSearchParams()).type).toBe('todos');
+    expect(parseFilters(new URLSearchParams('tipo=todo')).type).toBe('todos');
+    expect(parseFilters(new URLSearchParams('tipo=electronica')).type).toBe('todos');
+    expect(parseFilters(new URLSearchParams('tipo=')).type).toBe('todos');
+    expect(parseFilters(new URLSearchParams('tipo=ropa%22%3E%3Cscript')).type).toBe('todos');
   });
 
   it('rejects an unknown gender and falls back to "todos"', () => {
@@ -71,19 +100,20 @@ describe('parseFilters', () => {
     expect(parseFilters(new URLSearchParams('brand=nike'), { sizes: SIZES, brands: BRANDS }).brand).toBeNull();
   });
 
-  it('rejects an unknown sort and falls back to "relevancia"', () => {
-    expect(parseFilters(new URLSearchParams('sort=whatever')).sort).toBe('relevancia');
+  it('rejects an unknown sort and falls back to cheapest-first', () => {
+    expect(parseFilters(new URLSearchParams('sort=whatever')).sort).toBe('precio_asc');
   });
 
   it('never lets a raw URL value escape the fixed sets', () => {
     const hostile = new URLSearchParams(
-      'g=mujer%22%3E%3Cscript&size=%22%3E&brand=%22%3E&sort=%22%3E',
+      'g=mujer%22%3E%3Cscript&size=%22%3E&brand=%22%3E&sort=%22%3E&tipo=%22%3E',
     );
     const parsed = parseFilters(hostile, { sizes: SIZES, brands: BRANDS });
     expect(parsed.gender).toBe('todos');
     expect(parsed.size).toBeNull();
     expect(parsed.brand).toBeNull();
-    expect(parsed.sort).toBe('relevancia');
+    expect(parsed.sort).toBe('precio_asc');
+    expect(parsed.type).toBe('todos');
   });
 
   it('drops a size or brand that is not in an empty allowlist', () => {
@@ -188,14 +218,32 @@ describe('sortItemsByPrice', () => {
 describe('buildFilterParams', () => {
   it('serializes only the active filters', () => {
     expect(
-      buildFilterParams({ gender: 'todos', size: null, brand: null, sort: 'relevancia' }),
+      buildFilterParams({ gender: 'todos', size: null, brand: null, sort: 'precio_asc' }),
     ).toBe('');
   });
 
-  it('serializes every active filter', () => {
+  it('serializes an explicitly selected relevance order', () => {
+    expect(
+      buildFilterParams({ gender: 'todos', size: null, brand: null, sort: 'relevancia' }),
+    ).toBe('sort=relevancia');
+  });
+
+  it('serializes every active filter except the default order', () => {
     expect(
       buildFilterParams({ gender: 'mujer', size: '9.5', brand: 'adidas', sort: 'precio_asc' }),
-    ).toBe('g=mujer&size=9.5&brand=adidas&sort=price_asc');
+    ).toBe('g=mujer&size=9.5&brand=adidas');
+  });
+
+  it('serializes the product type only when it is not "todos"', () => {
+    expect(
+      buildFilterParams({ gender: 'todos', size: null, brand: null, sort: 'precio_asc', type: 'calzado' }),
+    ).toBe('tipo=calzado');
+    expect(
+      buildFilterParams({ gender: 'todos', size: null, brand: null, sort: 'precio_asc', type: 'todos' }),
+    ).toBe('');
+    expect(
+      buildFilterParams({ gender: 'mujer', size: null, brand: null, sort: 'precio_asc', type: 'ropa' }),
+    ).toBe('g=mujer&tipo=ropa');
   });
 
   it('round-trips through parseFilters', () => {
@@ -204,9 +252,10 @@ describe('buildFilterParams', () => {
       size: '10',
       brand: 'PUMA',
       sort: 'precio_desc' as SortOption,
+      type: 'accesorios' as TypeFilter,
     };
     const serialized = buildFilterParams(filters);
-    expect(serialized).toBe('g=nina&size=10&brand=PUMA&sort=price_desc');
+    expect(serialized).toBe('g=nina&size=10&brand=PUMA&sort=price_desc&tipo=accesorios');
     const parsed = parseFilters(new URLSearchParams(serialized), { sizes: SIZES, brands: BRANDS });
     expect(parsed).toEqual(filters);
   });
@@ -314,5 +363,121 @@ describe('parseAspectDistributions', () => {
       (d) => d.name.toLowerCase() === 'brand',
     );
     expect(brand?.values).toHaveLength(2);
+  });
+});
+
+describe('categoryIdsForType', () => {
+  it('maps calzado by gender (live-verified category ids)', () => {
+    expect(categoryIdsForType('calzado', 'hombre')).toEqual(['93427']);
+    expect(categoryIdsForType('calzado', 'mujer')).toEqual(['3034']);
+    expect(categoryIdsForType('calzado', 'nino')).toEqual(['57929', '155202']);
+    expect(categoryIdsForType('calzado', 'nina')).toEqual(['57974', '155202']);
+    expect(categoryIdsForType('calzado', 'todos')).toEqual([
+      '93427',
+      '3034',
+      '57929',
+      '57974',
+      '155202',
+      '147285',
+    ]);
+  });
+
+  it('maps ropa by gender', () => {
+    expect(categoryIdsForType('ropa', 'hombre')).toEqual(['1059']);
+    expect(categoryIdsForType('ropa', 'mujer')).toEqual(['15724']);
+    expect(categoryIdsForType('ropa', 'nino')).toEqual(['155198']);
+    expect(categoryIdsForType('ropa', 'nina')).toEqual(['11462', '155198']);
+    expect(categoryIdsForType('ropa', 'todos')).toEqual(['1059', '15724', '155198', '11462']);
+  });
+
+  it('maps accesorios by gender', () => {
+    expect(categoryIdsForType('accesorios', 'hombre')).toEqual(['4250']);
+    expect(categoryIdsForType('accesorios', 'mujer')).toEqual(['4251']);
+    expect(categoryIdsForType('accesorios', 'nino')).toEqual([
+      '45230',
+      '52357',
+      '11511',
+      '175697',
+      '2994',
+      '57277',
+    ]);
+    expect(categoryIdsForType('accesorios', 'nina')).toEqual([
+      '45230',
+      '52357',
+      '11511',
+      '175697',
+      '2994',
+      '57277',
+    ]);
+    expect(categoryIdsForType('accesorios', 'todos')).toEqual([
+      '4250',
+      '4251',
+      '45230',
+      '52357',
+      '11511',
+      '175697',
+      '2994',
+      '57277',
+    ]);
+  });
+
+  it('returns [] for "todos" (meaning: the whole-store root category)', () => {
+    for (const gender of ['hombre', 'mujer', 'nino', 'nina', 'todos'] as GenderFilter[]) {
+      expect(categoryIdsForType('todos', gender)).toEqual([]);
+    }
+  });
+
+  it('returns a fresh, deduped array on every call', () => {
+    const first = categoryIdsForType('calzado', 'todos');
+    first.push('99999');
+    expect(categoryIdsForType('calzado', 'todos')).not.toContain('99999');
+    expect(new Set(categoryIdsForType('accesorios', 'todos')).size).toBe(
+      categoryIdsForType('accesorios', 'todos').length,
+    );
+  });
+});
+
+describe('mergeDistributions', () => {
+  it('unions by aspect name and sums the counts of shared values', () => {
+    const merged = mergeDistributions([
+      [
+        { name: 'Brand', values: [{ value: 'adidas', count: 10 }, { value: 'PUMA', count: 5 }] },
+        { name: 'US Shoe Size', values: [{ value: '9.5', count: 3 }] },
+      ],
+      [
+        { name: 'Brand', values: [{ value: 'adidas', count: 7 }, { value: 'Reebok', count: 2 }] },
+        { name: 'Color', values: [{ value: 'Black', count: 4 }] },
+      ],
+    ]);
+    expect(merged.map((d) => d.name)).toEqual(['Brand', 'US Shoe Size', 'Color']);
+    expect(merged[0]?.values).toEqual([
+      { value: 'adidas', count: 17 },
+      { value: 'PUMA', count: 5 },
+      { value: 'Reebok', count: 2 },
+    ]);
+  });
+
+  it('keeps the first-seen casing of names and values', () => {
+    const merged = mergeDistributions([
+      [{ name: 'Brand', values: [{ value: 'adidas', count: 1 }] }],
+      [{ name: 'BRAND', values: [{ value: 'ADIDAS', count: 2 }] }],
+    ]);
+    expect(merged).toEqual([{ name: 'Brand', values: [{ value: 'adidas', count: 3 }] }]);
+  });
+
+  it('handles empty input and a single list', () => {
+    expect(mergeDistributions([])).toEqual([]);
+    expect(mergeDistributions([[], []])).toEqual([]);
+    const single = [{ name: 'Brand', values: [{ value: 'adidas', count: 1 }] }];
+    expect(mergeDistributions([single])).toEqual(single);
+  });
+
+  it('does not mutate its inputs', () => {
+    const a = [{ name: 'Brand', values: [{ value: 'adidas', count: 1 }] }];
+    const b = [{ name: 'Brand', values: [{ value: 'adidas', count: 2 }] }];
+    const merged = mergeDistributions([a, b]);
+    merged[0]!.values[0]!.count = 999;
+    expect(a[0]?.values[0]?.count).toBe(1);
+    expect(b[0]?.values[0]?.count).toBe(2);
   });
 });

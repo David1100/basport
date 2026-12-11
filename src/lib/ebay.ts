@@ -15,7 +15,9 @@
  */
 
 import { extractSizeFromTitle, mapItemSize, type SizeView } from './size';
+import { brandFromTitle } from './stores';
 import {
+  mergeDistributions,
   parseAspectDistributions,
   sortItemsByPrice,
   type AspectDistribution,
@@ -69,8 +71,22 @@ export interface EbayOptions extends Partial<EbayEnvConfig> {
   nowFn?: NowFn;
 }
 
+/**
+ * The root "Clothing, Shoes & Accessories" category. Browsing it WITHOUT a
+ * keyword returns everything the scoped stores sell (19,592 listings in the
+ * live probe) — shoes, apparel and accessories — instead of only what a
+ * keyword like "sneakers" matches. Live-verified against the Browse API.
+ */
+export const ALL_STORE_CATEGORY_ID = '11450';
+
 export interface SearchOptions extends EbayOptions {
-  q: string;
+  /** Keyword. Empty/absent is allowed ONLY together with `categoryIds`. */
+  q?: string;
+  /**
+   * Category ids to browse instead of (or together with) a keyword. A
+   * category-only request is how the whole store catalogue is listed.
+   */
+  categoryIds?: string[];
   limit?: number;
   offset?: number;
   /**
@@ -129,6 +145,8 @@ export interface SearchItemView {
   condition: string | null;
   itemLocation: string | null;
   sellerName: string | null;
+  /** The product brand derived from the title ("adidas", "PUMA"…). '' when unknown. */
+  brand: string;
   shipping: PriceView | null;
   quantity: number | null;
   /**
@@ -324,10 +342,18 @@ function clampInt(
   return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
+/** Category ids are numeric strings; anything else is dropped. */
+export function normalizeCategoryIds(categoryIds: readonly string[] | undefined): string[] {
+  return (categoryIds ?? [])
+    .map((id) => id.trim())
+    .filter((id) => /^\d+$/.test(id));
+}
+
 export function buildSearchUrl(
   config: EbayEnvConfig,
   query: {
-    q: string;
+    q?: string;
+    categoryIds?: string[];
     limit?: number;
     offset?: number;
     sellers?: string[];
@@ -337,7 +363,13 @@ export function buildSearchUrl(
 ): string {
   const limit = clampInt(query.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(query.offset, 0, SEARCH_OFFSET_MAX, 0);
-  let url = `${apiBaseFor(config.apiEnv)}${SEARCH_PATH}?q=${encodeURIComponent(query.q)}&limit=${limit}&offset=${offset}`;
+  const params: string[] = [];
+  const q = typeof query.q === 'string' ? query.q.trim() : '';
+  if (q) params.push(`q=${encodeURIComponent(q)}`);
+  const categoryIds = normalizeCategoryIds(query.categoryIds);
+  if (categoryIds.length > 0) params.push(`category_ids=${categoryIds.join(',')}`);
+  params.push(`limit=${limit}`, `offset=${offset}`);
+  let url = `${apiBaseFor(config.apiEnv)}${SEARCH_PATH}?${params.join('&')}`;
   // Documented Browse API seller filter, kept raw on purpose: eBay's examples
   // show `filter=sellers:{a|b}` with braces/pipe unescaped in the query
   // component, and the WHATWG URL query percent-encode set leaves them alone.
@@ -699,6 +731,7 @@ export function mapSummary(summary: unknown): SearchItemView | null {
     condition: asString(rec.condition),
     itemLocation: mapItemLocation(rec.itemLocation),
     sellerName: asString(asRecord(rec.seller)?.username),
+    brand: brandFromTitle(title),
     shipping: asShipping(rec.shippingOptions),
     quantity: asQuantity(rec.estimatedAvailableQuantity),
     size: extractSizeFromTitle(title),
@@ -726,7 +759,8 @@ export const searchHeaders = (config: EbayEnvConfig, token: string): HeadersInit
 /** One page of Browse search results, server-side. */
 export async function getSearchPage(options: SearchOptions): Promise<SearchResult> {
   const q = typeof options.q === 'string' ? options.q.trim() : '';
-  if (!q) return { total: 0, items: [] };
+  const categoryIds = normalizeCategoryIds(options.categoryIds);
+  if (!q && categoryIds.length === 0) return { total: 0, items: [] };
 
   const config = resolveConfig(options);
   const d = deps(options);
@@ -736,6 +770,7 @@ export async function getSearchPage(options: SearchOptions): Promise<SearchResul
   const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
   const url = buildSearchUrl(config, {
     q,
+    categoryIds,
     limit,
     offset,
     sellers: options.sellers,
@@ -796,12 +831,35 @@ export async function getRefinements(
   options: SearchOptions,
 ): Promise<AspectDistribution[]> {
   const q = typeof options.q === 'string' ? options.q.trim() : '';
-  if (!q) return [];
+  const categoryIds = normalizeCategoryIds(options.categoryIds);
+  if (!q && categoryIds.length === 0) return [];
 
   const config = resolveConfig(options);
   const d = deps(options);
+
+  // The API accepts only ONE category per request (multi-category → HTTP
+  // 400, live-verified), so several categories are fetched one by one and
+  // their distributions merged (counts summed) into the panel's single
+  // truthful view of the selection.
+  if (categoryIds.length > 1) {
+    const lists: AspectDistribution[][] = [];
+    for (const categoryId of categoryIds) {
+      const url = buildSearchUrl(config, {
+        q,
+        categoryIds: [categoryId],
+        limit: 1,
+        offset: 0,
+        sellers: options.sellers,
+      });
+      const payload = await requestSearch(`${url}&fieldgroups=ASPECT_REFINEMENTS`, config, d);
+      lists.push(parseAspectDistributions(payload));
+    }
+    return mergeDistributions(lists);
+  }
+
   const url = buildSearchUrl(config, {
     q,
+    categoryIds,
     limit: 1,
     offset: 0,
     sellers: options.sellers,
@@ -820,6 +878,87 @@ export async function getRefinements(
  */
 export const PRICE_SORT_WINDOW = 100;
 
+/** Dedupe items by id, keeping the first occurrence; counts the drops. */
+function dedupeById(items: SearchItemView[]): { items: SearchItemView[]; duplicates: number } {
+  const seen = new Set<string>();
+  const deduped: SearchItemView[] = [];
+  let duplicates = 0;
+  for (const item of items) {
+    if (seen.has(item.id)) {
+      duplicates += 1;
+      continue;
+    }
+    seen.add(item.id);
+    deduped.push(item);
+  }
+  return { items: deduped, duplicates };
+}
+
+/**
+ * A relevance / newly-listed page spanning several categories.
+ *
+ * eBay only accepts ONE category per request, and there is no global
+ * relevance order across categories to delegate to — so each category is
+ * fetched (the first `offset + limit` of its own order) and the lists are
+ * merged ROUND-ROBIN (first of each, second of each, …), deduped by id
+ * keeping the first occurrence, before slicing the requested page. That
+ * merge order is an honest approximation, stated here and in the README:
+ * it does not fabricate a cross-category relevance ranking eBay never gave.
+ *
+ * Total: the sum of the category totals minus the duplicates observed in
+ * the fetched windows (duplicates beyond those windows are unobservable).
+ */
+async function getMultiCategoryPage(
+  options: SearchOptions & { sort?: SortOption },
+  categoryIds: string[],
+  sort: SortOption,
+): Promise<SearchResult> {
+  const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
+  const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
+  const windowSize = Math.min(offset + limit, SEARCH_LIMIT_MAX);
+
+  const pages: SearchResult[] = [];
+  for (const categoryId of categoryIds) {
+    pages.push(
+      await getSearchPage({
+        ...options,
+        categoryIds: [categoryId],
+        limit: windowSize,
+        offset: 0,
+        sort: sort === 'nuevos' ? 'newlyListed' : undefined,
+      }),
+    );
+  }
+
+  const seen = new Set<string>();
+  const merged: SearchItemView[] = [];
+  let duplicates = 0;
+  const depth = Math.max(0, ...pages.map((page) => page.items.length));
+  for (let index = 0; index < depth; index += 1) {
+    for (const page of pages) {
+      const item = page.items[index];
+      if (!item) continue;
+      if (seen.has(item.id)) {
+        duplicates += 1;
+        continue;
+      }
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+
+  const total = Math.max(
+    0,
+    pages.reduce((sum, page) => sum + page.total, 0) - duplicates,
+  );
+  return {
+    total,
+    items: merged.slice(offset, offset + limit),
+    sortedWindow: null,
+    windowExhausted: false,
+  };
+}
+
 /**
  * A page of results with the requested order applied.
  *
@@ -835,12 +974,16 @@ export const PRICE_SORT_WINDOW = 100;
 export async function getSearchPageSorted(
   options: SearchOptions & { sort?: SortOption },
 ): Promise<SearchResult> {
-  const sort = options.sort ?? 'relevancia';
+  const sort = options.sort ?? 'precio_asc';
   const q = typeof options.q === 'string' ? options.q.trim() : '';
-  if (!q) return { total: 0, items: [] };
+  const categoryIds = normalizeCategoryIds(options.categoryIds);
+  if (!q && categoryIds.length === 0) return { total: 0, items: [] };
 
   if (sort !== 'precio_asc' && sort !== 'precio_desc') {
     // Relevance and "newly listed" are eBay's own orders.
+    if (categoryIds.length > 1) {
+      return getMultiCategoryPage(options, categoryIds, sort);
+    }
     const result = await getSearchPage({
       ...options,
       sort: sort === 'nuevos' ? 'newlyListed' : undefined,
@@ -856,8 +999,46 @@ export async function getSearchPageSorted(
   const limit = clampInt(options.limit, 1, SEARCH_LIMIT_MAX, DEFAULT_SEARCH_LIMIT);
   const offset = clampInt(options.offset, 0, SEARCH_OFFSET_MAX, 0);
   const windowSize = Math.min(PRICE_SORT_WINDOW, SEARCH_LIMIT_MAX);
+
+  // Several categories (a product type): the API 400s a multi-category
+  // request, so fetch each category's wide window separately (same
+  // q/sellers/aspectFilter) and merge. The single-category path below is
+  // untouched.
+  if (categoryIds.length > 1) {
+    const pages: SearchResult[] = [];
+    for (const categoryId of categoryIds) {
+      const url = buildSearchUrl(config, {
+        q,
+        categoryIds: [categoryId],
+        limit: windowSize,
+        offset: 0,
+        sellers: options.sellers,
+        aspectFilter: options.aspectFilter,
+      });
+      pages.push(mapSearchPayload(await requestSearch(url, config, d)));
+    }
+    const { items, duplicates } = dedupeById(pages.flatMap((page) => page.items));
+    // Honest total: the sum of the category totals minus the duplicates
+    // actually observed in the fetched windows. Duplicates that only exist
+    // beyond the fetched windows cannot be observed, so the total remains
+    // an approximation — stated here rather than hidden.
+    const total = Math.max(
+      0,
+      pages.reduce((sum, page) => sum + page.total, 0) - duplicates,
+    );
+    const sorted = sortItemsByPrice(items, sort === 'precio_asc' ? 'asc' : 'desc');
+    const windowExhausted = offset + limit > sorted.length && total > sorted.length;
+    return {
+      total,
+      items: sorted.slice(offset, offset + limit),
+      sortedWindow: sorted.length,
+      windowExhausted,
+    };
+  }
+
   const url = buildSearchUrl(config, {
     q,
+    categoryIds,
     limit: windowSize,
     offset: 0,
     sellers: options.sellers,

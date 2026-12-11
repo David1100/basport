@@ -137,6 +137,11 @@ describe('formatCopRange', () => {
     expect(formatCopRange(21, null, 3509)).toBeNull();
   });
 
+  it('applies the markup to both ends of the range', () => {
+    // 21 USD × 1.35 = 28.35 → $99.489 · 28 USD × 1.35 = 37.8 → $132.652
+    expect(formatCopRange(21, 28, 3509.311257, 0.35)).toBe('$99.489 – $132.652');
+  });
+
   it('returns null when the rate is unusable', () => {
     expect(formatCopRange(21, 28, 0)).toBeNull();
   });
@@ -161,6 +166,21 @@ describe('formatPriceForDisplay', () => {
     expect(formatPriceForDisplay(null, 3509)).toBe('Precio a consultar');
     expect(formatPriceForDisplay({ value: '' }, 3509)).toBe('Precio a consultar');
     expect(formatPriceForDisplay({ value: 'no es un número' }, 3509)).toBe('Precio a consultar');
+  });
+
+  it('adds the profit markup to the selling price', () => {
+    // 42.32 USD × 1.35 = 57.132 USD → 57.132 × 3509.311257 = $200.494
+    expect(formatPriceForDisplay({ value: '42.32', currency: 'USD' }, 3509.311257, 0.35)).toBe(
+      '$200.494',
+    );
+    // Without a markup the price is exactly the cost.
+    expect(formatPriceForDisplay({ value: '42.32', currency: 'USD' }, 3509.311257, 0)).toBe(
+      '$148.514',
+    );
+  });
+
+  it('applies the markup to the USD fallback too', () => {
+    expect(formatPriceForDisplay({ value: '42.32', currency: 'USD' }, 0, 0.35)).toBe('$57.13');
   });
 });
 

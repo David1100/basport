@@ -20,7 +20,7 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 ---
 
 <form class:list={['searchbar', `searchbar--${size}`]} action="/search" method="get" role="search">
-  <label class="searchbar-label" for={id}>Busca en el marketplace</label>
+  <label class="searchbar-label" for={id}>Buscar en Basport</label>
   <div class="searchbar-row">
     <Input
       id={id}
@@ -28,7 +28,7 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
       name="q"
       value={q}
       placeholder="Busca tenis, botas, marcas…"
-      aria-label="Buscar productos en el marketplace"
+      aria-label="Buscar productos en Basport"
       autocomplete="off"
       autocapitalize="off"
       enterkeyhint="search"
@@ -71,11 +71,11 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
   :global(.searchbar-row [data-slot='input']) {
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 48px; /* 44px+ tap target and room for the 16px type floor */
+    min-height: 44px; /* 44px tap target and room for the 16px type floor */
     border: 0;
     background: transparent;
-    padding: 0.75rem 1rem;
-    font-size: 1.0625rem; /* ≥16px: no focus-zoom on phones */
+    padding: 0.5rem 0.75rem;
+    font-size: 1rem; /* ≥16px: no focus-zoom on phones */
     line-height: 1.4;
     color: var(--ink);
     border-radius: 0;
@@ -93,14 +93,14 @@ const { q = '', size = 'hero', id = 'site-search' } = Astro.props;
 
   :global(.searchbar-row [data-slot='button']) {
     flex: 0 0 auto;
-    min-height: 48px;
+    min-height: 44px;
     border: 0;
     border-radius: 0;
-    padding: 0.75rem 1.25rem;
+    padding: 0.5rem 1rem;
     font-weight: 600;
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
     cursor: pointer;
   }
 </style>

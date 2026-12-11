@@ -9,35 +9,18 @@ export const prerender = false;
 // Node server for every request and the eBay credentials never reach the
 // browser. Any failure lands in a StatusMessage — never a stack trace.
 import Layout from '../layouts/Layout.astro';
-import SearchBar from '../components/SearchBar.astro';
 import ProductGrid from '../components/ProductGrid.astro';
 import StatusMessage from '../components/StatusMessage.astro';
-import { allowedSellers, explainEbayError, getSearchPage, type SearchResult } from '../lib/ebay';
-import { envCopEnabled, getRate } from '../lib/currency';
-import { storeDisplayName } from '../lib/stores';
+import {
+  ALL_STORE_CATEGORY_ID,
+  allowedSellers,
+  explainEbayError,
+  getSearchPageSorted,
+  type SearchResult,
+} from '../lib/ebay';
+import { envCopEnabled, envMarkup, envPricing, getRate } from '../lib/currency';
 
 const CATALOG_LIMIT = 24;
-
-// EBAY_DEFAULT_QUERY decides what the home catalog shows. It is read from
-// the server environment: import.meta.env carries the build/dev value and
-// process.env the runtime one (same dual read src/lib/ebay.ts uses), so the
-// operator can change it without a rebuild on a deployed Node server.
-// Unset or blank → "sneakers".
-function readDefaultQuery(): string {
-  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
-  const fromMeta = metaEnv?.['EBAY_DEFAULT_QUERY'];
-  const fromProcess =
-    typeof process !== 'undefined' ? process.env?.['EBAY_DEFAULT_QUERY'] : undefined;
-  const raw =
-    typeof fromMeta === 'string' && fromMeta.trim().length > 0
-      ? fromMeta
-      : typeof fromProcess === 'string'
-        ? fromProcess
-        : '';
-  return raw.trim() || 'sneakers';
-}
-
-const defaultQuery = readDefaultQuery();
 
 // Seller scope: EBAY_SELLERS configures the allowlist and the home catalog
 // honours it exactly like /search does. The store is ALWAYS the three
@@ -51,11 +34,12 @@ let result: SearchResult | null = null;
 let failure: { title: string; detail: string } | null = null;
 
 try {
-  result = await getSearchPage({
-    q: defaultQuery,
+  result = await getSearchPageSorted({
+    categoryIds: [ALL_STORE_CATEGORY_ID],
     limit: CATALOG_LIMIT,
     offset: 0,
     sellers: activeSellers,
+    sort: 'precio_asc',
   });
 } catch (err) {
   failure = explainEbayError(err);
@@ -68,61 +52,74 @@ try {
 // upstream on the numeric USD value — never on the rounded COP string.
 const rateInfo = await getRate();
 const rate = envCopEnabled() ? rateInfo.rate : 0;
+// The operator's profit markup (env PROFIT_MARKUP, default 35%).
+const markup = envMarkup();
+// The pricing configuration (fixed gain per order by default).
+const pricing = envPricing();
 
-// Store chips: one per allowed seller, each drilling into /search with the
-// canonical selection (never raw URL input). The LABEL is the readable store
-// name; the canonical username stays in the URL (the filter key sent to eBay
-// is always the canonical value) and on the chip's `title` for traceability.
-const sellerStores = sellerAllowlist.map((seller) => ({
-  label: storeDisplayName(seller),
-  username: seller,
-  href: `/search?q=${encodeURIComponent(defaultQuery)}&sellers=${encodeURIComponent(seller)}`,
-}));
-
-// "Ver todo el catálogo" keeps the seller selection threaded.
-const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
+// The heading action opens the complete catalogue of the scoped stores:
+// no keyword, so every product category those shops sell is included.
+const catalogHref =
   sellerAllowlist.length > 0
-    ? `&sellers=${encodeURIComponent(sellerAllowlist.join(','))}`
-    : ''
-}`;
+    ? `/search?sellers=${encodeURIComponent(sellerAllowlist.join(','))}`
+    : '/search';
 ---
 
 <Layout title="Catálogo · Basport">
-  <section class="container catalog-head rise" style="--i:0">
-    <p class="kicker catalog-eyebrow">Tiendas oficiales · Envíos internacionales</p>
-    <h1 class="catalog-title">
-      Los tenis originales de las <span class="catalog-title-accent">tiendas oficiales</span>
-    </h1>
-    <p class="catalog-lede">
-      Catálogo en vivo de las tiendas verificadas de eBay. Arma tu pedido por WhatsApp y te lo
-      entregamos en Colombia.
-    </p>
-    <div class="catalog-search">
-      <SearchBar q="" size="compact" id="home-catalog-input" />
+  <section class="container hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="kicker hero-eyebrow">Basport · Productos originales</p>
+      <h1 class="hero-title" id="hero-title">
+        Solo productos <span class="hero-title-accent">originales</span>
+      </h1>
+      <p class="hero-lede">
+        Tenis y más productos originales de tus marcas favoritas. Revisa tallas, colores y precios
+        en pesos antes de pedir.
+      </p>
+      <div class="hero-actions">
+        <a class="hero-cta" href={catalogHref}>
+          Ver catálogo completo <span aria-hidden="true">→</span>
+        </a>
+      </div>
     </div>
+
+    <a class="hero-media" href={catalogHref} aria-label="Ver el catálogo completo">
+      <img
+        src="/banner_p.jpeg"
+        alt="Nueva colección: hasta 40% de descuento en calzado y ropa deportiva de adidas, PUMA y Reebok"
+        width="1500"
+        height="628"
+        loading="eager"
+        decoding="async"
+      />
+    </a>
   </section>
 
-  {
-    sellerStores.length > 0 && (
-      <section class="container seller-stores rise" style="--i:1" aria-labelledby="seller-stores-title" id="tiendas">
-        <p class="kicker" id="seller-stores-title">Tiendas</p>
-        <ul class="seller-stores-chips">
-          {sellerStores.map((store) => (
-            <li>
-              <a class="seller-chip" href={store.href} title={store.username}>
-                {store.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
-    )
-  }
+  <section class="container brand-strip" aria-label="Marcas que vendemos">
+    <ul class="brand-strip-list">
+      <li class="brand-strip-item">
+        <img src="/marcas/adidas.webp" alt="Adidas" width="600" height="360" loading="lazy" decoding="async" />
+      </li>
+      <li class="brand-strip-item">
+        <img src="/marcas/puma.webp" alt="Puma" width="600" height="360" loading="lazy" decoding="async" />
+      </li>
+      <li class="brand-strip-item">
+        <img src="/marcas/rebook.webp" alt="Reebok" width="600" height="360" loading="lazy" decoding="async" />
+      </li>
+    </ul>
+  </section>
+
+  <section class="container catalog-heading rise" id="catalogo" style="--i:1" aria-labelledby="catalog-title">
+    <h2 class="catalog-heading-title" id="catalog-title">Catálogo</h2>
+    <a class="catalog-full-link" href={catalogHref}>
+      Ver catálogo completo <span aria-hidden="true">→</span>
+    </a>
+  </section>
 
   <section class="container catalog-body">
     {
       failure && (
-        <StatusMessage tone="error" title="No pudimos traer el catálogo del marketplace.">
+        <StatusMessage tone="error" title="No pudimos traer el catálogo.">
           <p class="status-english" lang="en">{failure.title}</p>
           <p class="status-english" lang="en">{failure.detail}</p>
         </StatusMessage>
@@ -133,7 +130,7 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
       result && result.items.length === 0 && result.total === 0 && (
         <StatusMessage
           tone="info"
-          title={`No hay resultados para “${defaultQuery}”.`}
+          title="No hay productos en el catálogo."
           detail="Revisa la ortografía o prueba con un término más amplio."
         />
       )
@@ -148,100 +145,160 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
             {1}–
             {Math.min(result.items.length, result.total).toLocaleString('es-CO')}
           </p>
-          <ProductGrid items={result.items} rate={rate} />
+          <ProductGrid items={result.items} rate={rate} markup={markup} pricing={pricing} />
         </>
       )
     }
   </section>
 
-  <section class="container catalog-cta rise" style="--i:2">
-    <a class="btn btn--primary" href={catalogHref}>Ver todo el catálogo</a>
-    <p class="catalog-cta-note">
-      ¿No ves lo que buscas? Usa el buscador para revisar todo el catálogo por marca, modelo o
-      talla.
-    </p>
-  </section>
 </Layout>
 
 <style>
   /* ------------------------------------------------------------------------
-     The catalog head — the hero block.
-     Monochrome sport-retail, square edges, no shadows: the impact comes from
-     the type scale (Archivo Black, uppercase, tight leading), the ONE blue
-     accent phrase, the generous vertical rhythm and the soft blue wash on
-     white. #194da7 is the accent because it is the blue that keeps AA
-     contrast against white (7.4:1); #2a9cd9 does not and stays a border /
-     hover color only.
+     Two-column hero: the proposition on the left and the supplied promo
+     artwork (public/banner_p.jpeg) in a rounded frame on the right. On
+     phones the columns stack: copy first, image below.
      ------------------------------------------------------------------------ */
-  .catalog-head {
-    position: relative;
-    padding-top: clamp(2.5rem, 6vw, 5rem);
-    padding-bottom: clamp(2rem, 4.5vw, 3.75rem);
-    border-bottom: 1px solid var(--rule);
-    isolation: isolate;
-  }
-
-  /* A soft blue wash fading into the white canvas — no border, no shadow. */
-  .catalog-head::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(
-      180deg,
-      rgba(42, 156, 217, 0.12) 0%,
-      rgba(42, 156, 217, 0.05) 45%,
-      rgba(42, 156, 217, 0) 100%
-    );
-    pointer-events: none;
-  }
-
-  .catalog-eyebrow {
-    display: inline-flex;
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
     align-items: center;
-    gap: 0.6rem;
+    gap: clamp(1.75rem, 4vw, 4rem);
+    padding-block: clamp(2rem, 5vw, 4.5rem);
+  }
+
+  .hero-copy {
+    min-width: 0;
+    max-width: 34rem;
+  }
+
+  .hero-eyebrow {
     color: var(--accent-deep);
   }
 
-  /* The hairline rule that follows the eyebrow — the "system" detail that
-     keeps the block from reading like a generic landing hero. */
-  .catalog-eyebrow::after {
-    content: '';
-    width: clamp(2rem, 6vw, 5rem);
-    height: 1px;
-    background: var(--accent);
-  }
-
-  .catalog-title {
-    margin-top: clamp(0.9rem, 2vw, 1.4rem);
-    font-size: var(--text-3xl);
-    line-height: var(--leading-tight);
+  .hero-title {
+    margin: 0.75rem 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(2.2rem, 4.8vw, 4.25rem);
+    line-height: 0.98;
+    letter-spacing: -0.01em;
     text-transform: uppercase;
-    letter-spacing: -0.02em;
-    max-width: 22ch;
   }
 
-  .catalog-title-accent {
+  .hero-title-accent {
     color: var(--accent-deep);
   }
 
-  .catalog-lede {
-    margin-top: clamp(0.9rem, 1.8vw, 1.25rem);
-    max-width: 46ch;
-    font-size: var(--text-base);
+  .hero-lede {
+    margin: 1.1rem 0 0;
+    max-width: 42ch;
+    font-size: var(--text-lg);
+    line-height: 1.55;
     color: var(--ink-soft);
     text-wrap: pretty;
   }
 
-  .catalog-search {
-    display: flex;
-    justify-content: flex-start;
-    margin-top: clamp(1.4rem, 3vw, 2.25rem);
+  .hero-actions {
+    margin-top: 1.5rem;
   }
 
-  .catalog-search :global(.searchbar) {
-    max-width: 34rem;
+  .hero-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0.75rem 1.35rem;
+    border-radius: 0.65rem;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition:
+      background-color 120ms,
+      transform 120ms var(--ease-out);
+  }
+
+  .hero-cta:active {
+    transform: scale(0.98);
+  }
+
+  .hero-media {
+    display: block;
+    min-width: 0;
+    border-radius: 1.25rem;
+    overflow: hidden;
+    line-height: 0;
+    text-decoration: none;
+    box-shadow: 0 18px 45px rgb(0 0 0 / 0.16);
+  }
+
+  .hero-media img {
+    display: block;
     width: 100%;
+    height: auto;
+    aspect-ratio: 1500 / 628;
+    object-fit: cover;
+    object-position: center;
+  }
+
+  @media (max-width: 900px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: clamp(1.75rem, 7vw, 3rem);
+    }
+
+    .hero-copy {
+      max-width: none;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hero-cta:hover {
+      background: var(--accent-deep);
+    }
+
+    .hero-media:hover img {
+      transform: scale(1.015);
+    }
+  }
+
+  .hero-media img {
+    transition: transform 240ms var(--ease-out);
+  }
+
+  /* Brand lockup under the hero: the supplied monochrome logos, large and
+     on white (their native ground), in one quiet row. */
+  .brand-strip {
+    padding-block: clamp(1.5rem, 4vw, 3rem);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .brand-strip-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: clamp(1rem, 4vw, 3rem);
+  }
+
+  .brand-strip-item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .brand-strip img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: clamp(64px, 11vw, 128px);
+    object-fit: contain;
   }
 
   .catalog-body {
@@ -260,56 +317,45 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
     font-weight: 700;
   }
 
-  .seller-stores {
-    margin-top: var(--space-4);
-  }
-
-  .seller-stores-chips {
-    list-style: none;
+  .catalog-heading {
+    scroll-margin-top: 8rem;
+    margin-top: var(--space-5);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--rule);
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
-    margin: var(--space-3) 0 0;
-    padding: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(0.75rem, 2vw, 1.5rem);
   }
 
-  .seller-chip {
+  .catalog-heading-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-2xl);
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+  }
+
+  .catalog-full-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    padding: 0.4rem 1rem;
-    font-weight: 600;
+    margin-left: auto;
     font-size: var(--text-sm);
-    letter-spacing: 0.02em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     text-decoration: none;
     color: var(--ink);
-    background: var(--paper);
-    border: 1px solid var(--ink);
-    border-radius: var(--radius);
-    transition:
-      background-color 120ms,
-      color 120ms,
-      transform 120ms var(--ease-out);
+    border-bottom: 2px solid var(--accent-deep);
+    padding-bottom: 0.2rem;
+    transition: color 120ms;
   }
 
-  .seller-chip:active {
+  .catalog-full-link:active {
     transform: scale(0.98);
-  }
-
-  .catalog-cta {
-    margin-top: var(--space-6);
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--rule);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .catalog-cta-note {
-    font-size: var(--text-sm);
-    color: var(--ink-faint);
-    max-width: 28rem;
   }
 
   /* eBay/provider error strings stay verbatim in English (they quote exact
@@ -322,21 +368,8 @@ const catalogHref = `/search?q=${encodeURIComponent(defaultQuery)}${
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .seller-chip:hover {
-      background: var(--ink);
-      color: var(--paper);
-    }
-  }
-
-  /* Narrow phones: the headline scales down, the search bar keeps the full
-     width and nothing overflows horizontally at 360px. */
-  @media (max-width: 480px) {
-    .catalog-title {
-      max-width: 100%;
-    }
-
-    .catalog-lede {
-      max-width: 100%;
+    .catalog-full-link:hover {
+      color: var(--accent-deep);
     }
   }
 </style>
