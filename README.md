@@ -278,3 +278,5 @@ tests/whatsapp.test.ts        vitest suite for the WhatsApp order-link builder
   resolved in the page frontmatter and baked into the rendered HTML, the
   browser never requests it, and no URL to it appears in the markup. The rate
   note is plain text — it links nowhere.
+#   b a s p o r t  
+ 
